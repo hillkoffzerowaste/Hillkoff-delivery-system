@@ -84,7 +84,6 @@
 .srp-badge { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .srp-table .srp-badge { margin-left: 0; }
 .srp-badge-short { background: #fef3c7; color: #92400e; }
-.srp-badge-overdue { background: #fef2f2; color: var(--srp-red); }
 .srp-badge-received { background: var(--srp-soft); color: var(--srp-teal); }
 @media (max-width: 640px) {
   .srp-filters { grid-template-columns: minmax(0, 1fr); }

@@ -55,7 +55,7 @@ describe("StoreSettingsPanel unlocked", () => {
 
   it("shows all ten module names, the group titles and the descriptions", () => {
     expect(STORE_MODULE_IDS).toHaveLength(10);
-    for (const name of ["ใบสั่งจอง", "ใบขายออนไลน์", "รายงานประจำวัน", "ใบโอนสินค้า", "Internal Audit", "รายงานแดชบอร์ด", "เคสและสินค้าขาด", "เคลมสินค้า", "การผลิตสินค้า", "สินค้าขาดจาก Supplier"]) {
+    for (const name of ["ใบสั่งจอง", "ใบขายออนไลน์", "รายงานประจำวัน", "ใบโอนสินค้า", "Internal Audit", "รายงานแดชบอร์ด", "เคสปัญหา", "เคลมสินค้า", "การผลิตสินค้า", "สินค้าขาดจากสต๊อค"]) {
       expect(html).toContain(`value="${name}"`);
     }
     for (const title of ["โมดูลหลัก", "โมดูลเสริม", "รายงาน"]) expect(html).toContain(`<h3>${title}</h3>`);

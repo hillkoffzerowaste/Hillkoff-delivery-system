@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createRequestIdTracker, formatQty, shortageDays, shortageState, summarizeSupplierShortageRows, validateSupplierShortage } from "../../lib/storeSupplierShortages.js";
+import { createRequestIdTracker, shortageDays, shortageState, summarizeSupplierShortageRows, validateSupplierShortage } from "../../lib/storeSupplierShortages.js";
 import { buildWarehouseDashboard } from "../../lib/storeWarehouseDashboard.js";
-import { StoreSupplierShortagePanel } from "../../app/components/store/StoreSupplierShortagePanel.jsx";
+import { StoreSupplierShortagePanel, noteOf } from "../../app/components/store/StoreSupplierShortagePanel.jsx";
+import StoreCasesPanel, { filterCasesBySource } from "../../app/components/store/StoreCasesPanel.jsx";
+import StoreTransferShortage from "../../app/components/store/StoreTransferShortage.jsx";
 
 const state = vi.hoisted(() => ({ db: null, role: "store" }));
 vi.mock("../../lib/workflowAuth", () => ({
@@ -14,100 +16,88 @@ vi.mock("../../lib/workflowAuth", () => ({
 }));
 
 const today = "2026-12-02";
-const settings = { branches: [{ code: "CP", name: "สาขาช้างเผือก", active: true }, { code: "HQ", name: "สาขาสำนักงานใหญ่", active: true }, { code: "PP", name: "สาขาป่าแพ่ง", active: true }] };
-const record = { shortageDate: "2026-11-20", branchCode: "CP", sku: "sy-01", productName: "ไซรัปคาราเมล", qty: "24", unit: "ขวด", supplier: "Molle", prNumber: "PR-001", prDate: "2026-11-21", poNumber: "PO-001", poDate: "2026-11-22", expectedDate: "2026-12-10", receivedDate: "", reason: "Supplier ผลิตไม่ทัน", note: "" };
-const check = (patch, opts = {}) => validateSupplierShortage({ ...record, ...patch }, { settings, today, ...opts });
+const record = { sku: "sy-01", productName: "ไซรัปคาราเมล", prNumber: "PR-001", prDate: "2026-11-21", poNumber: "PO-001", poDate: "2026-11-22", receivedDate: "", note: "Supplier ผลิตไม่ทัน" };
+const check = (patch, opts = {}) => validateSupplierShortage({ ...record, ...patch }, { today, ...opts });
 
 describe("validateSupplierShortage", () => {
   it("accepts a full record and normalizes it", () => {
     const result = check({});
     expect(result.ok).toBe(true);
-    expect(result.value).toMatchObject({ sku: "SY-01", qty: 24, branchCode: "CP", branchName: "สาขาช้างเผือก", receivedDate: "" });
+    expect(result.value).toEqual({ ...record, sku: "SY-01" });
   });
 
-  it("accepts a record with only the required fields", () => {
-    const result = validateSupplierShortage({ shortageDate: today, branchCode: "HQ", productName: "กาแฟ", supplier: "ABC", reason: "ขาดตลาด" }, { settings, today });
-    expect(result.ok).toBe(true);
-    expect(result.value).toMatchObject({ qty: null, sku: "", prNumber: "", prDate: "", poDate: "", expectedDate: "" });
+  it("leaves the received date optional but accepts it when valid", () => {
+    expect(check({ receivedDate: "" }).ok).toBe(true);
+    expect(check({ receivedDate: undefined }).ok).toBe(true);
+    expect(check({ receivedDate: "2026-12-01" }).value.receivedDate).toBe("2026-12-01");
   });
 
   it.each([
-    ["วันที่เริ่มขาด", { shortageDate: "" }],
-    ["ชื่อสินค้า", { productName: "  " }],
-    ["Supplier", { supplier: "" }],
-    ["หมายเหตุที่ขาด", { reason: "" }]
+    ["รหัสสินค้า", { sku: " " }],
+    ["ชื่อสินค้า", { productName: "" }],
+    ["เลขเอกสาร PR", { prNumber: "" }],
+    ["วันที่ขอสั่งซื้อ", { prDate: "" }],
+    ["เลขที่เอกสาร PO", { poNumber: "" }],
+    ["วันที่สั่งซื้อสินค้า", { poDate: "" }],
+    ["หมายเหตุ", { note: "  " }]
   ])("requires %s", (label, patch) => {
     const result = check(patch);
     expect(result.ok).toBe(false);
     expect(result.status).toBe(400);
     expect(result.error).toContain(label);
+    expect(check({ ...patch, [Object.keys(patch)[0]]: undefined }).ok).toBe(false);
   });
 
-  it("requires a main branch", () => {
-    expect(check({ branchCode: "" }).ok).toBe(false);
-    expect(check({ branchCode: "PP" }).error).toContain("สาขาหลัก");
-    // An edit may keep a branch that is no longer one of the main three.
-    expect(check({ branchCode: "PP" }, { keep: { branchCode: "PP" } }).ok).toBe(true);
-  });
-
-  it("rejects future and malformed dates but allows a future expected date", () => {
-    expect(check({ shortageDate: "2026-12-03" }).error).toContain("ไม่เกินวันนี้");
-    expect(check({ prDate: "2026-12-03", poDate: "" }).ok).toBe(false);
+  it("rejects future and malformed dates", () => {
+    expect(check({ prDate: "2026-12-03", poDate: "2026-12-03" }).error).toContain("ไม่เกินวันนี้");
     expect(check({ poDate: "2026-12-03" }).ok).toBe(false);
     expect(check({ receivedDate: "2026-12-03" }).ok).toBe(false);
-    expect(check({ shortageDate: "2026-02-30" }).ok).toBe(false);
-    expect(check({ expectedDate: "2027-03-01" }).ok).toBe(true);
-    expect(check({ shortageDate: today, prDate: today, poDate: today, receivedDate: today }).ok).toBe(true);
+    expect(check({ prDate: "2026-02-30" }).ok).toBe(false);
+    expect(check({ prDate: 20261101 }).ok).toBe(false);
+    expect(check({ prDate: today, poDate: today, receivedDate: today }).ok).toBe(true);
   });
 
-  it("keeps the PR → PO and shortage → received date order", () => {
-    expect(check({ prDate: "2026-11-25", poDate: "2026-11-24" }).error).toContain("PO");
+  it("keeps PR date <= PO date <= received date", () => {
+    expect(check({ prDate: "2026-11-25", poDate: "2026-11-24" }).error).toContain("ไม่ก่อนวันที่ขอสั่งซื้อ");
     expect(check({ prDate: "2026-11-25", poDate: "2026-11-25" }).ok).toBe(true);
-    expect(check({ poDate: "2026-11-01", prDate: "" }).ok).toBe(true);
-    expect(check({ receivedDate: "2026-11-19" }).error).toContain("ไม่ก่อนวันที่เริ่มขาด");
-    expect(check({ receivedDate: "2026-11-20" }).ok).toBe(true);
+    expect(check({ receivedDate: "2026-11-21" }).error).toContain("ไม่ก่อนวันที่สั่งซื้อสินค้า");
+    expect(check({ receivedDate: "2026-11-22" }).ok).toBe(true);
   });
 
-  it("validates the quantity", () => {
-    expect(check({ qty: "0" }).ok).toBe(false);
-    expect(check({ qty: -2 }).ok).toBe(false);
-    expect(check({ qty: "abc" }).ok).toBe(false);
-    expect(check({ qty: 1e8 }).ok).toBe(false);
-    expect(check({ qty: {} }).ok).toBe(false);
-    expect(check({ qty: "" }).value.qty).toBeNull();
-    expect(check({ qty: "1,250.5" }).value.qty).toBe(1250.5);
+  it("rejects dates older than two years unless the stored value is kept", () => {
+    expect(check({ prDate: "2016-11-20", poDate: "2016-11-21" }).error).toContain("2 ปี");
+    expect(check({ prDate: "2024-12-02", poDate: "2024-12-02" }).ok).toBe(true);
+    expect(check({ prDate: "2024-12-01", poDate: "2024-12-02" }).ok).toBe(false);
+    expect(check({ prDate: "2024-01-01", poDate: "2024-01-02" }, { keep: { prDate: "2024-01-01", poDate: "2024-01-02" } }).ok).toBe(true);
   });
 
   it("rejects over-long text and non-string types", () => {
     expect(check({ productName: "ก".repeat(201) }).ok).toBe(false);
-    expect(check({ reason: "ก".repeat(1001) }).ok).toBe(false);
-    expect(check({ supplier: "ก".repeat(161) }).ok).toBe(false);
+    expect(check({ note: "ก".repeat(1001) }).ok).toBe(false);
     expect(check({ prNumber: "1".repeat(61) }).ok).toBe(false);
+    expect(check({ sku: "1".repeat(61) }).ok).toBe(false);
     expect(check({ productName: "ก".repeat(200) }).ok).toBe(true);
     expect(check({ productName: 123 }).ok).toBe(false);
-    expect(check({ reason: ["x"] }).ok).toBe(false);
-    expect(check({ shortageDate: 20261101 }).ok).toBe(false);
-    expect(validateSupplierShortage("x", { settings, today }).ok).toBe(false);
-    expect(validateSupplierShortage(null, { settings, today }).ok).toBe(false);
+    expect(check({ note: ["x"] }).ok).toBe(false);
+    expect(validateSupplierShortage("x", { today }).ok).toBe(false);
+    expect(validateSupplierShortage(null, { today }).ok).toBe(false);
   });
 
-  it("rejects dates older than two years unless the stored value is kept", () => {
-    expect(check({ shortageDate: "2016-11-20", prDate: "", poDate: "" }).error).toContain("2 ปี");
-    expect(check({ prDate: "2020-01-01", poDate: "" }).ok).toBe(false);
-    expect(check({ poDate: "2020-01-01", prDate: "" }).ok).toBe(false);
-    expect(check({ shortageDate: "2024-12-02", prDate: "", poDate: "" }).ok).toBe(true);
-    expect(check({ shortageDate: "2024-12-01", prDate: "", poDate: "" }).ok).toBe(false);
-    expect(check({ shortageDate: "2024-01-01", prDate: "", poDate: "" }, { keep: { shortageDate: "2024-01-01" } }).ok).toBe(true);
+  it("tells an old open tab to refresh when it sends legacy keys", () => {
+    ["shortageDate", "branchCode", "supplier", "qty", "unit", "expectedDate", "reason"].forEach((key) => {
+      expect(check({ [key]: "x" }).error).toBe("หน้านี้เป็นเวอร์ชันเก่า กรุณารีเฟรชหน้าแล้วกรอกใหม่");
+    });
+    expect(check({ createdAt: "x" }).error).toContain("ไม่รองรับข้อมูล");
   });
 
-  it("rejects server-only and unknown fields", () => {
-    ["createdAt", "updatedAt", "createdBy", "createdByUid", "updatedBy", "deletedAt", "history", "id", "extra"].forEach((key) => {
+  it("rejects server-only fields and fields of the older record shape", () => {
+    ["createdAt", "updatedAt", "createdBy", "createdByUid", "updatedBy", "deletedAt", "history", "id", "extra", "shortageDate", "branchCode", "supplier", "qty", "unit", "expectedDate", "reason"].forEach((key) => {
       expect(check({ [key]: "x" }).ok).toBe(false);
     });
   });
 });
 
-describe("request id tracker and quantity text", () => {
+describe("request id tracker", () => {
   it("reuses the id while the form is unchanged and issues a new one after any change", () => {
     let n = 0;
     const tracker = createRequestIdTracker(() => `req-${++n}`);
@@ -116,42 +106,33 @@ describe("request id tracker and quantity text", () => {
     tracker.clear();
     expect(tracker.get()).toBe("req-2");
   });
-
-  it("shows up to two decimals without trailing zeros", () => {
-    expect(formatQty(0.25)).toBe("0.25");
-    expect(formatQty("24")).toBe("24");
-    expect(formatQty(1250.5)).toBe("1,250.5");
-    expect(formatQty(null)).toBe("—");
-  });
 });
 
 describe("shortageDays / shortageState", () => {
-  it("counts exclusive day difference (1 Dec to 3 Dec = 2 days)", () => {
-    expect(shortageDays({ shortageDate: "2026-12-01", receivedDate: "2026-12-03" }, today)).toBe(2);
-    expect(shortageDays({ shortageDate: "2026-12-01" }, "2026-12-03")).toBe(2);
+  it("counts exclusive day difference from the PR date (1 Dec to 3 Dec = 2 days)", () => {
+    expect(shortageDays({ prDate: "2026-12-01", receivedDate: "2026-12-03" }, today)).toBe(2);
+    expect(shortageDays({ prDate: "2026-12-01" }, "2026-12-03")).toBe(2);
   });
 
   it("counts to today while still short and stops at the received date", () => {
-    expect(shortageDays({ shortageDate: "2026-11-22", receivedDate: "" }, today)).toBe(10);
-    expect(shortageDays({ shortageDate: "2026-11-22", receivedDate: "2026-11-25" }, today)).toBe(3);
+    expect(shortageDays({ prDate: "2026-11-22", receivedDate: "" }, today)).toBe(10);
+    expect(shortageDays({ prDate: "2026-11-22", receivedDate: "2026-11-25" }, today)).toBe(3);
   });
 
-  it("handles same-day, month/year boundaries and bad input", () => {
-    expect(shortageDays({ shortageDate: today }, today)).toBe(0);
-    expect(shortageDays({ shortageDate: "2026-12-02", receivedDate: "2026-12-02" }, today)).toBe(0);
-    expect(shortageDays({ shortageDate: "2025-12-31", receivedDate: "2026-01-02" }, today)).toBe(2);
-    expect(shortageDays({ shortageDate: "2026-12-05" }, today)).toBe(0);
-    expect(shortageDays({ shortageDate: "" }, today)).toBeNull();
-    expect(shortageDays({ shortageDate: "bad" }, today)).toBeNull();
+  it("handles same-day, year boundaries and a record without a PR date", () => {
+    expect(shortageDays({ prDate: today }, today)).toBe(0);
+    expect(shortageDays({ prDate: "2026-12-02", receivedDate: "2026-12-02" }, today)).toBe(0);
+    expect(shortageDays({ prDate: "2025-12-31", receivedDate: "2026-01-02" }, today)).toBe(2);
+    expect(shortageDays({ prDate: "2026-12-05" }, today)).toBe(0);
+    expect(shortageDays({ shortageDate: "2026-11-01" }, today)).toBeNull();
+    expect(shortageDays({ prDate: "bad" }, today)).toBeNull();
     expect(shortageDays(null, today)).toBeNull();
   });
 
-  it("classifies short, overdue and received", () => {
-    expect(shortageState({ shortageDate: "2026-11-20" }, today)).toBe("short");
-    expect(shortageState({ shortageDate: "2026-11-20", expectedDate: "2026-12-10" }, today)).toBe("short");
-    expect(shortageState({ shortageDate: "2026-11-20", expectedDate: today }, today)).toBe("short");
-    expect(shortageState({ shortageDate: "2026-11-20", expectedDate: "2026-12-01" }, today)).toBe("overdue");
-    expect(shortageState({ shortageDate: "2026-11-20", expectedDate: "2026-12-01", receivedDate: "2026-12-02" }, today)).toBe("received");
+  it("is short until a received date exists", () => {
+    expect(shortageState({ prDate: "2026-11-20" })).toBe("short");
+    expect(shortageState({ prDate: "2026-11-20", receivedDate: "2026-12-02" })).toBe("received");
+    expect(shortageState(null)).toBe("short");
   });
 });
 
@@ -197,8 +178,9 @@ const rid = "req-abcdef123456";
 describe("supplier shortages route", () => {
   beforeEach(() => {
     state.role = "store";
-    state.db = createDb({ store_settings: { default: { branches: settings.branches.map((b) => ({ ...b, type: "สาขา" })) } } });
+    state.db = createDb();
   });
+  const stored = () => [...state.db.data.keys()].filter((k) => k.startsWith("store_supplier_shortages/"));
 
   it("only lets store write and store/admin read", async () => {
     const route = await import("../../app/api/store/supplier-shortages/route.js");
@@ -216,17 +198,17 @@ describe("supplier shortages route", () => {
     const created = await route.POST(req(URL_BASE, "POST", { requestId: rid, record }));
     expect(created.status).toBe(200);
     const saved = (await created.json()).data;
-    expect(saved).toMatchObject({ id: rid, productName: "ไซรัปคาราเมล", sku: "SY-01", createdBy: "สโตร์หนึ่ง", createdByUid: "store-1", deletedAt: "", historyCount: 1 });
+    expect(saved).toMatchObject({ id: rid, productName: "ไซรัปคาราเมล", sku: "SY-01", createdBy: "สโตร์หนึ่ง", createdByUid: "store-1", deletedAt: "", receivedDate: "", historyCount: 1 });
     expect(saved.createdAt).toBeTruthy();
     expect(saved).not.toHaveProperty("history");
 
     // A retry with the same request id returns the stored record without a second document.
     const retry = await (await route.POST(req(URL_BASE, "POST", { requestId: rid, record: { ...record, productName: "อื่น" } }))).json();
     expect(retry.data.productName).toBe("ไซรัปคาราเมล");
-    expect([...state.db.data.keys()].filter((k) => k.startsWith("store_supplier_shortages/"))).toHaveLength(1);
+    expect(stored()).toHaveLength(1);
 
-    // Open record shows even when its shortageDate is before the range; a received one only inside it.
-    const old = await route.POST(req(URL_BASE, "POST", { requestId: "req-received-0001", record: { ...record, shortageDate: "2026-10-01", prDate: "", poDate: "", receivedDate: "2026-10-05", productName: "เก่า" } }));
+    // An open record shows even when its PR date is before the range; a received one only inside it.
+    const old = await route.POST(req(URL_BASE, "POST", { requestId: "req-received-0001", record: { ...record, prDate: "2026-10-01", poDate: "2026-10-02", receivedDate: "2026-10-05", productName: "เก่า" } }));
     expect(old.status).toBe(200);
     let json = await (await route.GET(req(`${URL_BASE}?from=2026-12-01&to=2026-12-02`))).json();
     expect(json.data.items.map((r) => r.id)).toEqual([rid]);
@@ -252,67 +234,113 @@ describe("supplier shortages route", () => {
     expect((await route.POST(req(URL_BASE, "POST", { requestId: rid, record }))).status).toBe(409);
   });
 
-  it("rejects client-set server fields, bad requests and invalid records", async () => {
+  it("lists a record saved under the older shape and edits it with only the new fields", async () => {
     const route = await import("../../app/api/store/supplier-shortages/route.js");
-    for (const extra of [{ createdAt: "2000-01-01" }, { createdBy: "ปลอม" }, { deletedAt: "x" }, { updatedByUid: "x" }, { receivedDate: "2026-11-01" }]) {
+    state.db.data.set("store_supplier_shortages/legacy-doc-0001", { shortageDate: "2026-11-10", branchCode: "CP", productName: "เดิม", supplier: "S", qty: 3, reason: "ผลิตไม่ทัน", receivedDate: "", deletedAt: "", createdAt: "2026-11-10T00:00:00.000Z", updatedAt: "2026-11-10T00:00:00.000Z", history: [] });
+    const listed = (await (await route.GET(req(`${URL_BASE}?from=2026-12-01&to=2026-12-02`))).json()).data.items;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ productName: "เดิม", reason: "ผลิตไม่ทัน" });
+    expect(noteOf(listed[0])).toBe("ผลิตไม่ทัน");
+    expect(shortageDays(listed[0], today)).toBeNull();
+    const res = await route.PATCH(req(URL_BASE, "PATCH", { id: "legacy-doc-0001", baseUpdatedAt: listed[0].updatedAt, record: { ...record, productName: "เดิม" } }));
+    expect(res.status).toBe(200);
+    expect(state.db.data.get("store_supplier_shortages/legacy-doc-0001")).toMatchObject({ prNumber: "PR-001", note: "Supplier ผลิตไม่ทัน" });
+  });
+
+  it("lists an already received older-shape record by its shortageDate inside the range only", async () => {
+    const route = await import("../../app/api/store/supplier-shortages/route.js");
+    state.db.data.set("store_supplier_shortages/legacy-recv-01", { shortageDate: "2026-11-10", productName: "เดิมเข้าแล้ว", reason: "x", receivedDate: "2026-11-15", deletedAt: "", createdAt: "2026-11-10T00:00:00.000Z", updatedAt: "2026-11-15T00:00:00.000Z" });
+    const ids = async (q) => (await (await route.GET(req(`${URL_BASE}?${q}`))).json()).data.items.map((r) => r.id);
+    expect(await ids("from=2026-11-01&to=2026-11-30")).toEqual(["legacy-recv-01"]);
+    expect(await ids("from=2026-12-01&to=2026-12-02")).toEqual([]);
+  });
+
+  it("rejects client-set server fields, old-shape fields, bad requests and invalid records", async () => {
+    const route = await import("../../app/api/store/supplier-shortages/route.js");
+    for (const extra of [{ createdAt: "2000-01-01" }, { createdBy: "ปลอม" }, { deletedAt: "x" }, { updatedByUid: "x" }, { receivedDate: "2026-11-01" }, { supplier: "S" }, { branchCode: "CP" }, { qty: 2 }]) {
       expect((await route.POST(req(URL_BASE, "POST", { requestId: rid, record: { ...record, ...extra } }))).status).toBe(400);
     }
     expect((await route.POST(req(URL_BASE, "POST", { requestId: "x", record }))).status).toBe(400);
     expect((await route.POST(req(URL_BASE, "POST", { requestId: rid }))).status).toBe(400);
-    expect((await route.POST(req(URL_BASE, "POST", { requestId: rid, record: { ...record, branchCode: "PP" } }))).status).toBe(400);
+    expect((await route.POST(req(URL_BASE, "POST", { requestId: rid, record: { ...record, note: "" } }))).status).toBe(400);
     expect((await route.POST(new Request(`http://localhost${URL_BASE}`, { method: "POST", body: "not json" }))).status).toBe(400);
-    expect([...state.db.data.keys()].filter((k) => k.startsWith("store_supplier_shortages/"))).toHaveLength(0);
+    expect(stored()).toHaveLength(0);
     expect((await route.GET(req(`${URL_BASE}?from=2026-01-01&to=2026-12-31`))).status).toBe(400);
   });
 });
 
-describe("warehouse dashboard supplier shortages", () => {
+describe("warehouse dashboard stock shortages", () => {
   const base = { from: "2026-11-01", to: "2026-11-30", today, branchList: [{ code: "CP", name: "ช้างเผือก" }, { code: "HQ", name: "สำนักงานใหญ่" }] };
+  const row = (id, patch) => ({ id, sku: id.toUpperCase(), productName: `สินค้า ${id}`, prNumber: `PR-${id}`, poNumber: `PO-${id}`, poDate: "2026-11-05", note: "x", receivedDate: "", ...patch });
   const supplierShortages = [
-    { id: "a", branchCode: "CP", productName: "ก", supplier: "S1", shortageDate: "2026-11-02", expectedDate: "2026-11-20", prNumber: "PR1", reason: "ผลิตไม่ทัน" },
-    { id: "b", branchCode: "HQ", productName: "ข", supplier: "S2", shortageDate: "2026-11-25", expectedDate: "2026-12-20", reason: "x" },
-    { id: "c", branchCode: "CP", productName: "ค", supplier: "S1", shortageDate: "2026-11-10", receivedDate: "2026-11-14", reason: "x" },
-    { id: "d", branchCode: "HQ", productName: "ง", supplier: "S1", shortageDate: "2026-10-01", receivedDate: "2026-11-04", reason: "x" },
-    { id: "e", branchCode: "HQ", productName: "จ", supplier: "S1", shortageDate: "2026-09-01", receivedDate: "2026-10-04", reason: "x" },
-    { id: "f", branchCode: "CP", productName: "ฉ", supplier: "S1", shortageDate: "2026-11-01", reason: "x", deletedAt: "2026-11-02T00:00:00Z" },
-    { id: "a", branchCode: "CP", productName: "ก", supplier: "S1", shortageDate: "2026-11-02", reason: "duplicate id" }
+    row("a", { prDate: "2026-11-02" }),
+    row("b", { prDate: "2026-11-25" }),
+    row("c", { prDate: "2026-11-10", receivedDate: "2026-11-14" }),
+    row("d", { prDate: "2026-10-01", receivedDate: "2026-11-04" }),
+    row("e", { prDate: "2026-09-01", receivedDate: "2026-10-04" }),
+    row("f", { prDate: "2026-11-01", deletedAt: "2026-11-02T00:00:00Z" }),
+    row("a", { prDate: "2026-11-02", note: "duplicate id" })
   ];
 
-  it("summarizes open, overdue, average days received in range and the longest open item", () => {
+  it("summarizes open items, average days of items received in range and the longest open item", () => {
     const { supplierShortages: s } = buildWarehouseDashboard({ ...base, supplierShortages });
-    expect(s.open).toBe(2);
-    expect(s.overdue).toBe(1);
-    expect(s.received).toBe(2);
-    expect(s.avgDaysReceived).toBe(19);
-    expect(s.longestOpen).toMatchObject({ id: "a", days: 30, branchCode: "CP" });
+    expect(s).toMatchObject({ open: 2, received: 2, avgDaysReceived: 19, truncated: false });
+    expect(s).not.toHaveProperty("overdue");
+    expect(s.longestOpen).toMatchObject({ id: "a", days: 30 });
     expect(s.openRows.map((r) => r.id)).toEqual(["a", "b"]);
-    expect(s.openRows[0]).toMatchObject({ name: "ก", supplier: "S1", prNumber: "PR1", overdue: true, days: 30 });
-    expect(s.openRows[1]).toMatchObject({ overdue: false, days: 7 });
+    expect(s.openRows[0]).toMatchObject({ sku: "A", name: "สินค้า a", prNumber: "PR-a", poNumber: "PO-a", prDate: "2026-11-02", days: 30, note: "x" });
+    expect(s.openRows[1].days).toBe(7);
   });
 
-  it("keeps open items of a non-main branch visible and marks branch-less rows store-level", () => {
-    const { supplierShortages: s, branches } = buildWarehouseDashboard({ ...base, supplierShortages: [{ id: "p", branchCode: "PP", productName: "ป", supplier: "S", shortageDate: "2026-11-20", reason: "x" }, { id: "n", productName: "น", supplier: "S", shortageDate: "2026-11-21", reason: "x" }], supplierShortagesTruncated: true });
-    expect(branches.map((b) => b.code)).toContain("PP");
+  it("is store-wide: no branch counting, and branches carry no stock-shortage data", () => {
+    const data = buildWarehouseDashboard({ ...base, supplierShortages });
+    expect(data.branches.map((b) => b.code)).toEqual(["CP", "HQ"]);
+    expect(data.branches.every((b) => !("supplierShortages" in b))).toBe(true);
+    expect(JSON.stringify(data.supplierShortages)).not.toContain("branchCode");
+  });
+
+  it("shows an older-shape open record with unknown days and its reason as the note", () => {
+    const { supplierShortages: s } = buildWarehouseDashboard({ ...base, supplierShortages: [{ id: "old", shortageDate: "2026-11-10", branchCode: "CP", productName: "เดิม", reason: "ผลิตไม่ทัน", receivedDate: "" }], supplierShortagesTruncated: true });
+    expect(s.openRows[0]).toMatchObject({ name: "เดิม", note: "ผลิตไม่ทัน", days: null, prNumber: "", sku: "" });
+    expect(s.longestOpen).toBeNull();
     expect(s.truncated).toBe(true);
-    expect(s.openRows.find((r) => r.id === "n").storeLevel).toBe(true);
-    expect(s.openRows.find((r) => r.id === "p").storeLevel).toBe(false);
   });
 
-  it("returns an empty summary and lets the panel recompute KPIs for a branch scope", () => {
-    const empty = buildWarehouseDashboard(base).supplierShortages;
-    expect(empty).toMatchObject({ open: 0, overdue: 0, received: 0, avgDaysReceived: null, longestOpen: null, openRows: [] });
-    const { supplierShortages: s } = buildWarehouseDashboard({ ...base, supplierShortages });
-    const hq = summarizeSupplierShortageRows(s.openRows.filter((r) => r.branchCode === "HQ"), s.receivedRows.filter((r) => r.branchCode === "HQ"));
-    expect(hq).toMatchObject({ open: 1, overdue: 0, received: 1, avgDaysReceived: 34 });
+  it("returns an empty summary and recomputes KPIs from rows", () => {
+    expect(buildWarehouseDashboard(base).supplierShortages).toMatchObject({ open: 0, received: 0, avgDaysReceived: null, longestOpen: null, openRows: [] });
+    expect(summarizeSupplierShortageRows([{ days: 3 }, { days: 9 }], [{ days: 4 }, { days: null }])).toMatchObject({ open: 2, received: 2, avgDaysReceived: 4, longestOpen: { days: 9 } });
   });
 });
 
 describe("StoreSupplierShortagePanel", () => {
-  it("renders the form, live day count, filters and the main branches only", () => {
-    const apiFetch = async () => new Response(JSON.stringify({ ok: true, data: { items: [] } }));
-    const html = renderToStaticMarkup(<StoreSupplierShortagePanel apiFetch={apiFetch} settings={settings} />);
-    ["วันที่เริ่มขาด", "เลขที่ PR", "วันที่แจ้งขอสั่งซื้อ (PR)", "เลขที่ PO", "วันที่ใบสั่งซื้อ (PO)", "กำหนดการสินค้าเข้า", "สินค้าเข้าจริง", "หมายเหตุ / ขาดเนื่องจาก", "ขาด <b>0</b> วัน", "ทุกสถานะ", "ค้นหา"].forEach((text) => expect(html).toContain(text));
-    expect(html).toContain("CP สาขาช้างเผือก");
-    expect(html).not.toContain("PP สาขาป่าแพ่ง");
+  const apiFetch = async () => new Response(JSON.stringify({ ok: true, data: { items: [] } }));
+  it("renders exactly the requested fields and none of the removed ones", () => {
+    const html = renderToStaticMarkup(<StoreSupplierShortagePanel apiFetch={apiFetch} />);
+    const order = ["รหัสสินค้า", "ชื่อสินค้า", "เลขเอกสาร PR", "วันที่ขอสั่งซื้อ", "เลขที่เอกสาร PO", "วันที่สั่งซื้อสินค้า", "สินค้าเข้าวันที่", "หมายเหตุ"].map((label) => html.search(new RegExp(`>${label}[^<]*<input`)));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    ["ทุกสถานะ", "ค้นหา", "จำนวนวันที่ขาด", "ใส่วันที่ขอสั่งซื้อเพื่อดูจำนวนวันที่ขาด"].forEach((text) => expect(html).toContain(text));
+    [">Supplier<", "คลัง / สาขา", "จำนวนที่ขาด", "กำหนดการสินค้าเข้า", "เกินกำหนด", "วันที่เริ่มขาด"].forEach((text) => expect(html).not.toContain(text));
+    expect(html.match(/<input[^>]* required/g)).toHaveLength(7);
+  });
+});
+
+describe("transfer shortage report (StoreCasesPanel slices)", () => {
+  const items = [{ id: "1", sourceType: "transfer" }, { id: "2", sourceType: "booking" }, { id: "3", sourceType: "online" }, { id: "4", sourceType: "audit" }];
+  it("filters cases by source type and keeps all when no filter is given", () => {
+    expect(filterCasesBySource(items, ["transfer"]).map((i) => i.id)).toEqual(["1"]);
+    expect(filterCasesBySource(items, ["booking", "online", "audit"]).map((i) => i.id)).toEqual(["2", "3", "4"]);
+    expect(filterCasesBySource(items, null)).toHaveLength(4);
+  });
+
+  it("uses the title for the aria label and heading, and the transfer report is closed until opened", () => {
+    const apiFetch = async () => new Response("{}");
+    const html = renderToStaticMarkup(<StoreCasesPanel apiFetch={apiFetch} settings={{}} sourceTypes={["transfer"]} title="สินค้าขาดตามใบโอน" />);
+    expect(html).toContain('aria-label="สินค้าขาดตามใบโอน"');
+    expect(html).toContain("<h2>สินค้าขาดตามใบโอน</h2>");
+    const closed = renderToStaticMarkup(<StoreTransferShortage apiFetch={apiFetch} settings={{}} />);
+    expect(closed).toContain("<summary>สินค้าขาดตามใบโอน</summary>");
+    expect(closed).not.toContain("sc-dashboard");
+    expect(closed).not.toContain("<details open");
   });
 });

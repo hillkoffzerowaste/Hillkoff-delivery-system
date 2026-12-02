@@ -6,7 +6,6 @@ import { addDaysToDateKey, thaiDateLabel, thaiMonthLabel } from "../../../lib/st
 import { bangkokDateOf } from "../../../lib/storeDailyReport.js";
 import { customRange } from "../../../lib/storeOverview.js";
 import { WAREHOUSE_MAX_DAYS, percent } from "../../../lib/storeWarehouseDashboard.js";
-import { formatQty, summarizeSupplierShortageRows } from "../../../lib/storeSupplierShortages.js";
 import { getActiveStoreStaff } from "../../../lib/storeSettings.js";
 import StorePlanningPanel from "./StorePlanningPanel.jsx";
 import StorePackQuality from "./StorePackQuality.jsx";
@@ -467,32 +466,27 @@ function CaseTypes({ data, codes, all }) {
   </div>;
 }
 
-// Manually entered supplier shortages (store_supplier_shortages): KPIs follow the branch scope, rows are longest-short first.
-function SupplierShortages({ data, codes, go, all }) {
-  const summary = data.supplierShortages;
-  if (!summary) return null;
-  const open = summary.openRows.filter((row) => inScope(row, codes, all));
-  const received = summary.receivedRows.filter((row) => inScope(row, codes, all));
-  const kpi = summarizeSupplierShortageRows(open, received);
+// Manually entered stock shortages (store_supplier_shortages): store-wide, so the branch chips do not filter it.
+function SupplierShortages({ data, go }) {
+  const kpi = data.supplierShortages;
+  if (!kpi) return null;
+  const open = kpi.openRows;
   return <>
-    <Title title="สินค้าขาดจาก Supplier" sub="บันทึกเองโดยสโตร์ · รายการที่ยังไม่เข้าทั้งหมด · เฉลี่ยจากรายการที่สินค้าเข้าในช่วงที่เลือก" right={<button type="button" className="swd-link" onClick={() => go("store-supplier-shortage")}>ไปหน้าบันทึกสินค้าขาดจาก Supplier</button>} />
-    <div className="swd-kpis swd-kpis-4">
+    <Title title="สินค้าขาดจากสต๊อค" sub="บันทึกเองโดยสโตร์ · ระดับสโตร์ ไม่แยกสาขา · รายการที่ยังไม่เข้าทั้งหมด · เฉลี่ยจากรายการที่สินค้าเข้าในช่วงที่เลือก" right={<button type="button" className="swd-link" onClick={() => go("store-supplier-shortage")}>ไปหน้าบันทึกสินค้าขาดจากสต๊อค</button>} />
+    <div className="swd-kpis swd-kpis-3">
       <Kpi label="ยังขาดอยู่" value={fmt(kpi.open)} unit="รายการ" color={C.amber} />
-      <Kpi label="เกินกำหนดเข้า" value={fmt(kpi.overdue)} unit="รายการ" color={C.red} />
+      <Kpi label="ขาดนานสุดที่ยังไม่เข้า" value={kpi.longestOpen ? fmt(kpi.longestOpen.days) : "—"} unit="วัน" sub={kpi.longestOpen ? `${kpi.longestOpen.name}${kpi.longestOpen.sku ? ` · ${kpi.longestOpen.sku}` : ""}` : "ไม่มีรายการค้าง"} color={C.red} />
       <Kpi label="ขาดเฉลี่ย (เข้าแล้วในช่วงนี้)" value={kpi.avgDaysReceived == null ? "—" : fmt(kpi.avgDaysReceived, 1)} unit="วัน" sub={`${fmt(kpi.received)} รายการที่สินค้าเข้า`} color={C.cyan} />
-      <Kpi label="ขาดนานสุดที่ยังไม่เข้า" value={kpi.longestOpen ? fmt(kpi.longestOpen.days) : "—"} unit="วัน" sub={kpi.longestOpen ? `${kpi.longestOpen.name} · ${kpi.longestOpen.supplier}` : "ไม่มีรายการค้าง"} color={C.red} />
     </div>
-    {summary.truncated && <Note color={C.red}>ข้อมูลสินค้าขาดจาก Supplier มากเกินขีดจำกัดการอ่าน จึงแสดงเพียงบางส่วน · ตัวเลขด้านบนอาจต่ำกว่าจริง</Note>}
-    {open.length === 0 ? <Empty>ไม่มีสินค้าขาดจาก Supplier ที่ยังไม่เข้าในสาขาที่เลือก</Empty> :
-      <Table label="สินค้าขาดจาก Supplier" min={900}><thead><tr><th>#</th><th>สินค้า</th><th>สาขา</th><th>Supplier</th><th>PR</th><th>PO</th><th>เริ่มขาด</th><th>กำหนดเข้า</th><th className="num">ขาด (วัน)</th><th>ขาดเนื่องจาก</th></tr></thead>
+    {kpi.truncated && <Note color={C.red}>ข้อมูลสินค้าขาดจากสต๊อคมากเกินขีดจำกัดการอ่าน จึงแสดงเพียงบางส่วน · ตัวเลขด้านบนอาจต่ำกว่าจริง</Note>}
+    {open.length === 0 ? <Empty>ไม่มีสินค้าขาดจากสต๊อคที่ยังไม่เข้า</Empty> :
+      <Table label="สินค้าขาดจากสต๊อค" min={760}><thead><tr><th>รหัส</th><th>สินค้า</th><th>PR</th><th>PO</th><th className="num">ขาด (วัน)</th><th>หมายเหตุ</th></tr></thead>
         <tbody>{open.map((s, i) => <tr key={s.id || i}>
-          <td>{i + 1}</td><td>{s.name}{s.sku && <small>{s.sku}</small>}{s.qty != null && <small>ขาด {formatQty(s.qty)} {s.unit}</small>}</td><td>{s.branchCode || "—"}</td><td>{s.supplier}</td>
+          <td className="nowrap">{s.sku || "—"}</td><td>{s.name || "—"}</td>
           <td className="nowrap">{s.prNumber || "—"}{s.prDate && <small>{shortDate(s.prDate)}</small>}</td>
           <td className="nowrap">{s.poNumber || "—"}{s.poDate && <small>{shortDate(s.poDate)}</small>}</td>
-          <td className="nowrap">{shortDate(s.shortageDate)}</td>
-          <td className="nowrap">{s.expectedDate ? (s.overdue ? <Badge color={C.red}>{shortDate(s.expectedDate)} · เลยกำหนด</Badge> : shortDate(s.expectedDate)) : "—"}</td>
           <td className="num">{s.days != null ? <Badge color={s.days > 30 ? C.red : C.amber}>{fmt(s.days)}</Badge> : "—"}</td>
-          <td>{s.reason}</td>
+          <td>{s.note || "—"}</td>
         </tr>)}</tbody></Table>}
   </>;
 }
@@ -504,7 +498,8 @@ function Shortage({ data, visible, go, all }) {
   const avg = withDays.length ? withDays.reduce((s, r) => s + r.days, 0) / withDays.length : null;
   const openCases = visible.reduce((s, b) => s + b.cases.open, 0) + (all ? data.cases.storeOpen : 0);
   return <>
-    <Title title="สินค้าขาด / ค้างรับ จากทะเบียนเคส" sub="เฉพาะเคสที่ยังเปิด · รายการที่ยอดค้างมากกว่าศูนย์ · สถานะปัจจุบันทุกวัน" right={<button type="button" className="swd-link" onClick={() => go("store-shortage")}>จัดการทะเบียนเคส</button>} />
+    <Title title="สินค้าขาด / ค้างรับ จากทะเบียนเคส" sub="เฉพาะเคสที่ยังเปิด · รายการที่ยอดค้างมากกว่าศูนย์ · สถานะปัจจุบันทุกวัน" right={<div className="swd-actions"><button type="button" className="swd-link" onClick={() => go("store-transfer")}>เคสใบโอน → ใบโอนสินค้า</button><button type="button" className="swd-link" onClick={() => go("store-shortage")}>เคสอื่น → เคสปัญหา</button></div>} />
+    <Note color={C.cyan}>เคสจากใบโอนจัดการได้ที่ ใบโอนสินค้า › สินค้าขาดตามใบโอน · เคสจากใบสั่งจอง / ออนไลน์ / Audit อยู่ที่เมนูเคสปัญหา</Note>
     <div className="swd-kpis swd-kpis-5">
       <Kpi label="เคสค้าง" value={fmt(openCases)} unit="เคส" color={C.amber} />
       <Kpi label="รายการสินค้าค้าง" value={fmt(rows.length)} unit="รายการ" color={C.amber} />
@@ -525,7 +520,7 @@ function Shortage({ data, visible, go, all }) {
           <td className="num">{s.days != null ? <Badge color={s.days > 60 ? C.red : C.amber}>{fmt(s.days)}</Badge> : "—"}</td>
           <td>{TRACKING[s.trackingStatus] || s.trackingStatus}{s.owner && <small>{s.owner}</small>}</td>
         </tr>)}</tbody></Table>}
-    <SupplierShortages data={data} codes={codes} go={go} all={all} />
+    <SupplierShortages data={data} go={go} />
   </>;
 }
 

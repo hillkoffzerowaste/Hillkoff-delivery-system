@@ -57,14 +57,24 @@ describe("defaults and normalize", () => {
       "ใบโอนสินค้า",
       "Internal Audit",
       "รายงานแดชบอร์ด",
-      "เคสและสินค้าขาด",
+      "เคสปัญหา",
       "เคลมสินค้า",
       "การผลิตสินค้า",
-      "สินค้าขาดจาก Supplier"
+      "สินค้าขาดจากสต๊อค"
     ]);
     expect(modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(modules.every((m) => m.enabled)).toBe(true);
     expect(getDefaultStoreSettings()).not.toBe(getDefaultStoreSettings());
+  });
+
+  it("treats the old default names of renamed modules as legacy but keeps custom names", () => {
+    const named = (shortage, supplier) => normalizeStoreSettings({ modules: [{ id: "store-shortage", name: shortage, enabled: true }, { id: "store-supplier-shortage", name: supplier, enabled: true }] }).modules;
+    const legacy = named("เคสและสินค้าขาด", "สินค้าขาดจาก Supplier");
+    expect(legacy.find((m) => m.id === "store-shortage").name).toBe("เคสปัญหา");
+    expect(legacy.find((m) => m.id === "store-supplier-shortage").name).toBe("สินค้าขาดจากสต๊อค");
+    const custom = named("เคสของเรา", "ของขาด");
+    expect(custom.find((m) => m.id === "store-shortage").name).toBe("เคสของเรา");
+    expect(custom.find((m) => m.id === "store-supplier-shortage").name).toBe("ของขาด");
   });
 
   it("groups every module exactly once", () => {

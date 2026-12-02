@@ -1,7 +1,7 @@
 import { errorResponse, requireProfile } from "../../../../lib/workflowAuth";
 import { RECORD_READ_LIMIT, recordHistory } from "../../../../lib/storeClaimsProduction.js";
 import { STORE_SUPPLIER_SHORTAGES_COLLECTION, validateSupplierShortage } from "../../../../lib/storeSupplierShortages.js";
-import { fail, publicRecord, readBody, readSettings, requestRange, validDocId } from "../../../../lib/storeRecordRoute.js";
+import { fail, publicRecord, readBody, requestRange, validDocId } from "../../../../lib/storeRecordRoute.js";
 
 export const runtime = "nodejs";
 
@@ -11,18 +11,21 @@ async function readCapped(query) {
   return snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
 }
 
-// GET ?from&to — every record not received yet (whatever its date) plus the ones that started in the range.
+// GET ?from&to — every record not received yet (whatever its date) plus the ones whose PR date is in the range.
 // Open records keep receivedDate "" and live ones deletedAt "", so the open read needs equality filters only (no composite index).
 export async function GET(request) {
   try {
     const { db } = await requireProfile(request, ["store", "admin"]);
     const range = requestRange(new URL(request.url).searchParams);
-    const [open, inRange] = await Promise.all([
+    const [open, inRange, legacyInRange] = await Promise.all([
       readCapped(db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).where("receivedDate", "==", "").where("deletedAt", "==", "")),
+      readCapped(db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).where("prDate", ">=", range.from).where("prDate", "<=", range.to).orderBy("prDate")),
+      // Records saved under the older shape have no prDate (only shortageDate); without this they would vanish once received.
       readCapped(db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).where("shortageDate", ">=", range.from).where("shortageDate", "<=", range.to).orderBy("shortageDate"))
     ]);
-    const rows = [...new Map([...open, ...inRange].map((row) => [row.id, row])).values()].filter((row) => !row.deletedAt);
-    rows.sort((a, b) => String(b.shortageDate).localeCompare(String(a.shortageDate)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const rows = [...new Map([...open, ...inRange, ...legacyInRange].map((row) => [row.id, row])).values()].filter((row) => !row.deletedAt);
+    const dateOf = (row) => String(row.prDate || row.shortageDate || "");
+    rows.sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || String(b.createdAt).localeCompare(String(a.createdAt)));
     return Response.json({ ok: true, data: { from: range.from, to: range.to, items: rows.map(publicRecord) } });
   } catch (error) {
     return errorResponse(error);
@@ -36,7 +39,7 @@ export async function POST(request) {
     const body = await readBody(request);
     const requestId = String(body.requestId || "");
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)) throw fail("คำขอไม่ถูกต้อง กรุณาลองใหม่");
-    const checked = validateSupplierShortage(body.record, { settings: await readSettings(db) });
+    const checked = validateSupplierShortage(body.record);
     if (!checked.ok) throw fail(checked.error);
     const ref = db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).doc(requestId);
     const now = new Date().toISOString();
@@ -63,7 +66,6 @@ export async function PATCH(request) {
     const { db, profile } = await requireProfile(request, ["store"]);
     const body = await readBody(request);
     if (!validDocId(body.id)) throw fail("ไม่พบรายการ", 404);
-    const settings = await readSettings(db);
     const ref = db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).doc(body.id);
     const now = new Date().toISOString();
     const saved = await db.runTransaction(async (tx) => {
@@ -71,7 +73,7 @@ export async function PATCH(request) {
       const old = snap.exists ? snap.data() : null;
       if (!old || old.deletedAt) throw fail("ไม่พบรายการ", 404);
       if (old.updatedAt !== body.baseUpdatedAt) throw fail("รายการถูกแก้ไขไปแล้ว กรุณาโหลดใหม่", 409);
-      const checked = validateSupplierShortage(body.record, { settings, keep: old });
+      const checked = validateSupplierShortage(body.record, { keep: old });
       if (!checked.ok) throw fail(checked.error);
       const patch = { ...checked.value, updatedAt: now, updatedBy: profile.name || profile.email || "", updatedByUid: profile.uid, history: [...(old.history || []), recordHistory("updated", profile, now)] };
       tx.update(ref, patch);

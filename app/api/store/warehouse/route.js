@@ -21,12 +21,12 @@ const LONG_CAPS = { reports: 18000, transfers: 9000, audits: 9000 };
 const RECORD_CAP = 3000;
 const CLAIM_FIELDS = ["kind", "documentNumber", "serviceDate", "branchCode", "reason", "requester", "supplier", "items", "totalQty", "totalAmount", "deletedAt"];
 const PRODUCTION_FIELDS = ["serviceDate", "branchCode", "items", "deletedAt"];
-const SUPPLIER_SHORTAGE_FIELDS = ["shortageDate", "branchCode", "sku", "productName", "qty", "unit", "supplier", "prNumber", "prDate", "poNumber", "poDate", "expectedDate", "receivedDate", "reason", "deletedAt"];
+const SUPPLIER_SHORTAGE_FIELDS = ["sku", "productName", "prNumber", "prDate", "poNumber", "poDate", "receivedDate", "note", "reason", "shortageDate", "deletedAt"];
 const TOO_MANY = "ข้อมูลมากเกินขีดจำกัด กรุณาเลือกช่วงให้สั้นลง";
 const REPORT_FIELDS = ["type", "status", "packStatus", "packUpdatedAt", "packCheckerName", "returnReason", "caseStatus", "caseUpdatedAt", "packAutoConfirmed", "createdAt", "deletedAt", "serviceDate", "confirmedAt", "storeCheckerName", "bookingNumber", "detail", "workflowHistory", "packIssueHistory"];
 
 // Every query is single-field (range + orderBy on the same field) so no composite index is needed.
-// Supplier shortages are a side panel: over the cap they are cut short and flagged instead of failing the whole dashboard.
+// Stock shortages (store_supplier_shortages) are a side panel: over the cap they are cut short and flagged instead of failing the whole dashboard.
 async function readTruncated(query, cap) {
   const snap = await query.limit(cap + 1).get();
   return { rows: snap.docs.slice(0, cap).map((doc) => ({ ...doc.data(), id: doc.id })), truncated: snap.docs.length > cap };
@@ -61,7 +61,7 @@ export async function GET(request) {
       readStoreCases(db),
       readCapped(between(db, STORE_CLAIMS_COLLECTION, "serviceDate", from, to).select(...CLAIM_FIELDS), RECORD_CAP),
       readCapped(between(db, STORE_PRODUCTION_COLLECTION, "serviceDate", from, to).select(...PRODUCTION_FIELDS), RECORD_CAP),
-      // Still-short supplier items (receivedDate "") plus the ones received inside the range.
+      // Still-short stock items (receivedDate "") plus the ones received inside the range.
       readTruncated(db.collection(STORE_SUPPLIER_SHORTAGES_COLLECTION).where("receivedDate", "==", "").where("deletedAt", "==", "").select(...SUPPLIER_SHORTAGE_FIELDS), RECORD_CAP),
       readTruncated(between(db, STORE_SUPPLIER_SHORTAGES_COLLECTION, "receivedDate", from, to).select(...SUPPLIER_SHORTAGE_FIELDS), RECORD_CAP)
     ]);

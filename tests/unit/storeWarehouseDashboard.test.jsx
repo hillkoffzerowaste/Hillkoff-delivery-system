@@ -216,7 +216,7 @@ describe("GET /api/store/warehouse", () => {
 
   it("reads only live open supplier shortages and flags, not fails, an over-cap read", async () => {
     const { GET } = await import("../../app/api/store/warehouse/route.js");
-    const row = (id, data) => ({ id, data: { branchCode: "CP", productName: id, supplier: "S", shortageDate: "2026-11-01", receivedDate: "", deletedAt: "", reason: "x", ...data } });
+    const row = (id, data) => ({ id, data: { sku: id, productName: id, prNumber: "PR", prDate: "2026-11-01", poNumber: "PO", poDate: "2026-11-02", receivedDate: "", deletedAt: "", note: "x", ...data } });
     const seed = [row("open", {}), row("gone", { deletedAt: "2026-11-02T00:00:00Z" }), row("done", { receivedDate: "2026-11-03" })];
     state.db = createDb({ store_supplier_shortages: seed });
     let json = await (await GET(request("?from=2026-11-01&to=2026-11-05&fresh=1"))).json();

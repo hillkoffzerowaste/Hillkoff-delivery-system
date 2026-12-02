@@ -106,6 +106,7 @@
 .swd-card { background: var(--swd-card); border: 1px solid var(--swd-line); border-top: 1px solid var(--swd-line); border-radius: 16px; box-shadow: var(--swd-shadow); padding: 16px; min-width: 0; display: grid; gap: 10px; align-content: start; }
 .swd-card h4 { font-size: 13px; font-weight: 600; margin-top: 4px; }
 .swd-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.swd-kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .swd-kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .swd-kpis-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .swd-kpi { border-top-width: 3px; border-top-style: solid; text-align: left; color: var(--swd-text); gap: 6px; font: inherit; }
@@ -197,7 +198,7 @@
 @media (max-width: 720px) {
   .swd-head, .swd-range, .swd-body, .swd-foot { padding-left: 16px; padding-right: 16px; }
   .swd-tabs { padding: 0 16px; }
-  .swd-kpis, .swd-kpis-4, .swd-kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .swd-kpis, .swd-kpis-3, .swd-kpis-4, .swd-kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .swd-grid-2, .swd-grid-3, .swd-grid-4 { grid-template-columns: minmax(0, 1fr); }
   .swd-kpi strong { font-size: 22px; }
 }
