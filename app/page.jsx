@@ -1,6 +1,7 @@
 "use client";
 import StoreCasesPanel from "./components/store/StoreCasesPanel";
 import { StoreClaimsPanel, StoreProductionPanel } from "./components/store/StoreRecordsPanels";
+import { StoreSupplierShortagePanel } from "./components/store/StoreSupplierShortagePanel";
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { getFirebaseAuth, getFirestoreDb, fb, fbLogout, onFirebaseAuthStateChanged, onFirebaseIdTokenChanged, signInAnon, signInWithGoogle, signInWithStaffCredentials, getFcmToken } from "../lib/firebaseClient";
@@ -240,6 +241,7 @@ const TAB_TITLES = {
   "store-shortage": "เคสและสินค้าขาด · สโตร์",
   "store-claims": "เคลมสินค้า · สโตร์",
   "store-production": "การผลิตสินค้า · สโตร์",
+  "store-supplier-shortage": "สินค้าขาดจาก Supplier · สโตร์",
   "store-settings": "ตั้งค่าสโตร์",
   "pack-work": "ออเดอร์เชียงใหม่/ใกล้เคียง · ห้องแพ็ค",
   "pack-outstation": "ออเดอร์ต่างจังหวัด · ห้องแพ็ค",
@@ -266,6 +268,7 @@ const STORE_NAV_ICONS = {
   "store-shortage": ClipboardList,
   "store-claims": Undo2,
   "store-production": Factory,
+  "store-supplier-shortage": PackageX,
   "store-overview": ChartNoAxesCombined
 };
 
@@ -6502,6 +6505,7 @@ export default function App() {
         {auth.role === "store" && displayTab === "store-shortage" && <section className="panel role-workspace ops-workspace"><StoreCasesPanel showHeading={false} apiFetch={authenticatedApiFetch} settings={storeSettings} /></section>}
         {auth.role === "store" && displayTab === "store-claims" && <section className="panel role-workspace ops-workspace"><StoreClaimsPanel showHeading={false} apiFetch={authenticatedApiFetch} settings={storeSettings} title={getEnabledStoreModules(storeSettings).find((module) => module.id === "store-claims")?.name || "เคลมสินค้า"} /></section>}
         {auth.role === "store" && displayTab === "store-production" && <section className="panel role-workspace ops-workspace"><StoreProductionPanel showHeading={false} apiFetch={authenticatedApiFetch} settings={storeSettings} title={getEnabledStoreModules(storeSettings).find((module) => module.id === "store-production")?.name || "การผลิตสินค้า"} /></section>}
+        {auth.role === "store" && displayTab === "store-supplier-shortage" && <section className="panel role-workspace ops-workspace"><StoreSupplierShortagePanel showHeading={false} apiFetch={authenticatedApiFetch} settings={storeSettings} title={getEnabledStoreModules(storeSettings).find((module) => module.id === "store-supplier-shortage")?.name || "สินค้าขาดจาก Supplier"} /></section>}
         {auth.role === "store" && displayTab === "store-overview" && (
           <section className="panel role-workspace ops-workspace">
             <StoreOverviewPanel showHeading={false} apiFetch={authenticatedApiFetch} settings={storeSettings} onNavigate={selectAppTab} />

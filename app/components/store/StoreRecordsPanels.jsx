@@ -6,10 +6,10 @@ import { bangkokDateOf } from "../../../lib/storeDailyReport.js";
 import { CLAIM_KINDS, IMPORT_DOCUMENT_MAX, PRODUCTION_COLUMNS, parseAmount, parseClaimPaste, parseProductionPaste, sameProductionRecord, storeMainBranches, typedAmount, validateClaimDocument, validateProductionRecord } from "../../../lib/storeClaimsProduction.js";
 import "./StoreRecordsPanels.css";
 
-const fmt = (n, d = 0) => (n == null || !Number.isFinite(Number(n)) ? "—" : Number(n).toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d }));
+export const fmt = (n, d = 0) => (n == null || !Number.isFinite(Number(n)) ? "—" : Number(n).toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const money = (n) => fmt(n, 2);
-const shortDate = (key) => { const [, d, m, y] = thaiDateLabel(key).split(" "); return d ? `${d} ${m} ${String(y).slice(2)}` : key; };
-const newRequestId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+export const shortDate = (key) => { const [, d, m, y] = thaiDateLabel(key).split(" "); return d ? `${d} ${m} ${String(y).slice(2)}` : key; };
+export const newRequestId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 export function productionSalesLabel(rows) {
   const values = rows.flatMap((row) => row.items || []);
   const known = values.filter((item) => item.sold != null);
@@ -18,16 +18,16 @@ export function productionSalesLabel(rows) {
   return `${fmt(total)}${known.length < values.length ? " (ยังไม่ครบ)" : ""}`;
 }
 
-const activeBranches = (settings) => storeMainBranches(settings?.branches);
+export const activeBranches = (settings) => storeMainBranches(settings?.branches);
 
-async function callApi(apiFetch, url, method, body) {
+export async function callApi(apiFetch, url, method, body) {
   const res = await apiFetch(url, method === "GET" ? undefined : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.ok) throw new Error(json.error || "ทำรายการไม่สำเร็จ");
+  if (!res.ok || !json.ok) throw Object.assign(new Error(json.error || "ทำรายการไม่สำเร็จ"), { status: res.status });
   return json.data;
 }
 
-function useRange(today) {
+export function useRange(today) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const lastMonthEnd = addDaysToDateKey(monthStart, -1);
   const presets = [["เดือนนี้", monthStart, today], ["เดือนก่อน", `${lastMonthEnd.slice(0, 7)}-01`, lastMonthEnd], ["30 วัน", addDaysToDateKey(today, -29), today]];
@@ -35,7 +35,7 @@ function useRange(today) {
   return { range, setRange, presets };
 }
 
-function RangeBar({ range, setRange, presets, busy, onRefresh }) {
+export function RangeBar({ range, setRange, presets, busy, onRefresh }) {
   const [draft, setDraft] = useState(range);
   useEffect(() => { setDraft(range); }, [range]);
   return <form className="srp-range" onSubmit={(e) => { e.preventDefault(); if (draft.from && draft.to && draft.from <= draft.to) setRange({ ...draft }); }} aria-label="ช่วงวันที่">
@@ -79,7 +79,7 @@ function Errors({ errors }) {
   return <ul className="srp-errors" role="alert">{errors.slice(0, 20).map((e, i) => <li key={i}>{e.line ? `บรรทัด ${e.line}: ` : ""}{e.message}</li>)}{errors.length > 20 && <li>และอีก {errors.length - 20} รายการ</li>}</ul>;
 }
 
-function DeleteButton({ label, onDelete }) {
+export function DeleteButton({ label, onDelete }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   if (!open) return <button type="button" className="srp-danger-link" onClick={() => setOpen(true)}>ลบ</button>;
