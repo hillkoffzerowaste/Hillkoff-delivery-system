@@ -31,7 +31,7 @@
 - Force push, `git reset --hard`, ลบ branch, ลบข้อมูลถาวร
 - รัน migration/backfill script ใน `scripts/*.mjs` แบบใส่ `--apply` (ให้รัน dry-run ก่อนเสมอ แล้วรอผู้ใช้ยืนยันก่อนใส่ `--apply`)
 - แก้ Firestore Rules (`firestore.rules`) หรือ indexes โดยไม่อธิบายผลกระทบด้านสิทธิ์ก่อน
-- Deploy ขึ้น production หรือแก้ environment variable บน Vercel
+- Deploy ขึ้น production (Firebase App Hosting) หรือแก้ environment variable/secret ใน `apphosting.yaml`
 - เปลี่ยนอีเมลใน `ADMIN_EMAIL_ALLOWLIST` / `ACCOUNTING_EMAIL_ALLOWLIST` หรือ business-policy อื่นที่ไม่ใช่บั๊กชัดเจน (เช่น ขอบเขตสิทธิ์ของแต่ละ role) — ให้รายงานเป็นคำถามแทนการเดาเจตนา
 
 ---
