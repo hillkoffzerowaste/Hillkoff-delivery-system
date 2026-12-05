@@ -80,6 +80,18 @@ env:
     secret: LINE_CHANNEL_ACCESS_TOKEN
   - variable: LINE_ALLOWED_GROUP_IDS
     secret: LINE_ALLOWED_GROUP_IDS
+  - variable: STORE_LINE_CHANNEL_SECRET
+    secret: STORE_LINE_CHANNEL_SECRET
+    availability:
+      - RUNTIME
+  - variable: STORE_LINE_CHANNEL_ACCESS_TOKEN
+    secret: STORE_LINE_CHANNEL_ACCESS_TOKEN
+    availability:
+      - RUNTIME
+  - variable: STORE_LINE_ALLOWED_GROUP_IDS
+    secret: STORE_LINE_ALLOWED_GROUP_IDS
+    availability:
+      - RUNTIME
   - variable: SCAN_TO_SHEET_LINE_EVENTS_URL
     value: https://scan-to-sheet--hillkoff-twin-oganization.asia-southeast1.hosted.app/api/line-events
     availability:
