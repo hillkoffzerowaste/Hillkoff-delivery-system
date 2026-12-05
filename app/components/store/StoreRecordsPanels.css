@@ -75,3 +75,35 @@
   .srp-kinds { grid-template-columns: minmax(0, 1fr); }
   .srp-fields .srp-wide { grid-column: auto; }
 }
+
+/* Supplier shortage register */
+.srp-filters { display: grid; grid-template-columns: minmax(180px, 260px) minmax(200px, 1fr); gap: 12px; }
+.srp-filters label { display: grid; gap: 4px; font-size: 12px; color: var(--srp-muted); }
+.srp-days { font-size: 15px; }
+.srp-days small { color: var(--srp-muted); font-size: 12px; }
+.srp-badge { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.srp-table .srp-badge { margin-left: 0; }
+.srp-badge-short { background: #fef3c7; color: #92400e; }
+.srp-badge-received { background: var(--srp-soft); color: var(--srp-teal); }
+@media (max-width: 640px) {
+  .srp-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phones: each supplier shortage row becomes a card (label / value rows) instead of an 11-column table */
+@media (max-width: 640px) {
+  .srp-table-wrap:has(.srp-cards) { border: 0; overflow: visible; }
+  .srp-cards, .srp-cards tbody { display: block; }
+  .srp-cards thead { display: none; }
+  .srp-cards tr { display: flex; flex-direction: column; border: 1px solid var(--srp-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+  .srp-cards td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; text-align: right; order: 5; }
+  .srp-cards td[data-label]::before { content: attr(data-label); color: var(--srp-muted); font-size: 12px; text-align: left; flex: none; }
+  .srp-cards td small { margin-top: 0; }
+  .srp-cards .num { text-align: right; }
+  .srp-cards .nowrap { white-space: normal; }
+  .srp-cards .srp-c-product { order: 0; display: block; text-align: left; font-weight: 600; font-size: 15px; padding-bottom: 6px; border-bottom: 1px solid #e3eeea; margin-bottom: 4px; }
+  .srp-cards .srp-c-status { order: 1; align-items: center; }
+  .srp-cards .srp-c-days { order: 2; font-weight: 600; font-size: 16px; }
+  .srp-cards .srp-c-actions { order: 9; justify-content: flex-start; gap: 18px; padding-top: 8px; border-top: 1px solid #e3eeea; margin-top: 6px; }
+  .srp-cards .srp-c-actions .srp-link, .srp-cards .srp-c-actions .srp-danger-link { min-height: 44px; display: inline-flex; align-items: center; }
+  .srp-cards .srp-c-actions .srp-danger, .srp-cards .srp-c-actions .srp-delete input { min-height: 44px; }
+}

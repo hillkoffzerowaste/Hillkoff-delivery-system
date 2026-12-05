@@ -214,6 +214,24 @@ describe("GET /api/store/warehouse", () => {
     expect(transferCall.filters).toEqual([{ field: "serviceDate", op: ">=", value: "2026-11-01" }, { field: "serviceDate", op: "<=", value: "2026-11-05" }]);
   });
 
+  it("reads only live open supplier shortages and flags, not fails, an over-cap read", async () => {
+    const { GET } = await import("../../app/api/store/warehouse/route.js");
+    const row = (id, data) => ({ id, data: { sku: id, productName: id, prNumber: "PR", prDate: "2026-11-01", poNumber: "PO", poDate: "2026-11-02", receivedDate: "", deletedAt: "", note: "x", ...data } });
+    const seed = [row("open", {}), row("gone", { deletedAt: "2026-11-02T00:00:00Z" }), row("done", { receivedDate: "2026-11-03" })];
+    state.db = createDb({ store_supplier_shortages: seed });
+    let json = await (await GET(request("?from=2026-11-01&to=2026-11-05&fresh=1"))).json();
+    expect(json.data.supplierShortages.openRows.map((r) => r.id)).toEqual(["open"]);
+    expect(json.data.supplierShortages).toMatchObject({ received: 1, truncated: false });
+    const openCall = state.db.calls.find((c) => c.name === "store_supplier_shortages" && c.filters.some((f) => f.field === "deletedAt"));
+    expect(openCall.filters).toEqual([{ field: "receivedDate", op: "==", value: "" }, { field: "deletedAt", op: "==", value: "" }]);
+
+    state.db = createDb({ store_supplier_shortages: Array.from({ length: 3001 }, (_, i) => row(`o${i}`, {})) });
+    const res = await GET(request("?from=2026-11-01&to=2026-11-05&fresh=1"));
+    json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.data.supplierShortages).toMatchObject({ open: 3000, truncated: true });
+  });
+
   it("rejects invalid ranges and other roles", async () => {
     const { GET } = await import("../../app/api/store/warehouse/route.js");
     expect((await GET(request("?from=2026-11-05&to=2026-11-01"))).status).toBe(400);

@@ -854,7 +854,7 @@ store_reports: packStatus ASC,           createdAt DESC
 | `eslint.config.mjs` | flat config spread `eslint-config-next/core-web-vitals`; สำหรับ `app/**/*.{js,jsx}` ปิด `@next/next/no-img-element` + `react-hooks/*` 5 ข้อ (`set-state-in-effect`, `immutability`, `preserve-manual-memoization`, `purity`, `refs`) — comment ระบุว่าโผล่มาหลังตัด hooks ใน `app/page.jsx`; `globalIgnores`: `.next`, `out`, `build`, `node_modules`, `repo`, `repo.worktrees`, `google-apps-script` |
 | `firebase.json` | Firestore เท่านั้น (rules + indexes); emulator Firestore port `8080`, UI ปิด, `singleProjectMode` — **ไม่มี hosting** |
 | `.firebaserc` | default project `hillkoff-delivery` |
-| `.gitignore` | `.next`, `node_modules`, `.env.local`, `out`, `.vercel`, `next-dev*.log`, `firestore-debug.log`, `firebase-debug.log`, `ui-debug.log`, `backups/` |
+| `.gitignore` | `.next`, `node_modules`, `.env.local`, `out`, `next-dev*.log`, `firestore-debug.log`, `firebase-debug.log`, `ui-debug.log`, `backups/` |
 | `.env.example` | Firebase client 7 ตัว + `FIREBASE_SERVICE_ACCOUNT_JSON` · OTP/RBAC (`OTP_DEV_MODE`, `OTP_SECRET`, `ADMIN_EMAIL_ALLOWLIST`, `ACCOUNTING_EMAIL_ALLOWLIST`) · Apps Script (`GOOGLE_MILEAGE_WEB_APP_URL`, `GOOGLE_DAILY_DELIVERY_WEB_APP_URL`, `GOOGLE_SHEETS_WEB_APP_URL`, `GOOGLE_SHEETS_SHARED_SECRET`) · SMTP 6 ตัว · LINE 3 ตัว · Backup 3 ตัว |
 | `deploy.bat` | git push แบบ one-shot บน Windows — ใช้โฟลเดอร์ของสคริปต์เป็น repo, บังคับรับ commit message และ push `HEAD:main` |
 | `git_status.js` | script ชั่วคราวใช้ `execSync` พิมพ์ `git log --oneline -10`, `git status --short`, `git diff --cached --stat` |

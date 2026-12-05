@@ -33,3 +33,6 @@
 .sc-analysis table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sc-analysis td,.sc-analysis th { padding: 8px; border-bottom: 1px solid #dcebe6; text-align: left; overflow-wrap: anywhere; }
 .sc-analysis caption { text-align: left; margin-bottom: 8px; }
+
+.sc-transfer-shortage { margin-top: 16px; }
+.sc-transfer-shortage > summary { cursor: pointer; font-weight: 600; font-size: 16px; padding: 10px 0; }

@@ -46,7 +46,8 @@ describe("defaults and normalize", () => {
       "store-overview",
       "store-shortage",
       "store-claims",
-      "store-production"
+      "store-production",
+      "store-supplier-shortage"
     ]);
     expect(modules.map((m) => m.id)).toEqual(STORE_MODULE_IDS);
     expect(modules.map((m) => m.name)).toEqual([
@@ -56,13 +57,24 @@ describe("defaults and normalize", () => {
       "ใบโอนสินค้า",
       "Internal Audit",
       "รายงานแดชบอร์ด",
-      "เคสและสินค้าขาด",
+      "เคสปัญหา",
       "เคลมสินค้า",
-      "การผลิตสินค้า"
+      "การผลิตสินค้า",
+      "สินค้าขาดจากสต๊อค"
     ]);
-    expect(modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(modules.every((m) => m.enabled)).toBe(true);
     expect(getDefaultStoreSettings()).not.toBe(getDefaultStoreSettings());
+  });
+
+  it("treats the old default names of renamed modules as legacy but keeps custom names", () => {
+    const named = (shortage, supplier) => normalizeStoreSettings({ modules: [{ id: "store-shortage", name: shortage, enabled: true }, { id: "store-supplier-shortage", name: supplier, enabled: true }] }).modules;
+    const legacy = named("เคสและสินค้าขาด", "สินค้าขาดจาก Supplier");
+    expect(legacy.find((m) => m.id === "store-shortage").name).toBe("เคสปัญหา");
+    expect(legacy.find((m) => m.id === "store-supplier-shortage").name).toBe("สินค้าขาดจากสต๊อค");
+    const custom = named("เคสของเรา", "ของขาด");
+    expect(custom.find((m) => m.id === "store-shortage").name).toBe("เคสของเรา");
+    expect(custom.find((m) => m.id === "store-supplier-shortage").name).toBe("ของขาด");
   });
 
   it("groups every module exactly once", () => {
@@ -95,11 +107,12 @@ describe("defaults and normalize", () => {
       "store-overview",
       "store-shortage",
       "store-claims",
-      "store-production"
+      "store-production",
+      "store-supplier-shortage"
     ]);
     expect(normalized.modules[0]).toMatchObject({ name: "ตรวจนับ", enabled: false, order: 0 });
     expect(normalized.modules[1]).toMatchObject({ name: "ใบสั่งจอง", enabled: true });
-    expect(normalized.modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(normalized.modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
   it("keeps only valid branches and tolerant document fields", () => {
@@ -175,7 +188,7 @@ describe("validateStoreSettings", () => {
     const result = validateStoreSettings(validInput((s) => s.branches.push(branch("wh"))));
     expect(result.ok).toBe(true);
     expect(result.value.branches.some((item) => item.code === "WH")).toBe(true);
-    expect(result.value.modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(result.value.modules.map((m) => m.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
   it("forces booking/online enabled and locked fields", () => {
