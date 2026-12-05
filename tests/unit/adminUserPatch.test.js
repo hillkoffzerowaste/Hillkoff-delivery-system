@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ db: null, authUpdates: [] }));
+const state = vi.hoisted(() => ({ uid: "admin-1", db: null, authUpdates: [] }));
 
 vi.mock("../../lib/workflowAuth.js", () => ({
-  requireProfile: async () => ({ profile: { uid: "admin-1", role: "admin", email: "online_marketing@hillkoff.com" }, db: state.db }),
+  requireProfile: async () => ({ profile: { uid: state.uid, role: "admin", email: "online_marketing@hillkoff.com" }, db: state.db }),
+  isAdminEmail: (email) => email === "admin@staff.hillkoff.local",
   errorResponse: (error) => Response.json({ ok: false, error: error.message }, { status: error.status || 500 })
 }));
 vi.mock("../../lib/firebaseAdmin.js", () => ({
   getAdminAuth: () => ({
+    getUser: async (uid) => ({ uid, email: state.db.docs.get(uid)?.email }),
     updateUser: async (uid, update) => { state.authUpdates.push({ uid, update }); }
   })
 }));
@@ -18,6 +20,7 @@ function createDb(initial) {
     docs,
     collection: () => ({
       doc: (id) => ({
+        get: async () => ({ data: () => docs.get(id) }),
         set: async (patch) => docs.set(id, { ...docs.get(id), ...patch })
       })
     })
@@ -36,6 +39,7 @@ async function patchUser(body) {
 describe("admin staff account PATCH", () => {
   beforeEach(() => {
     state.authUpdates = [];
+    state.uid = "admin-1";
     state.db = createDb({ "staff-1": { role: "store", name: "สโตร์หนึ่ง", active: false } });
   });
 
@@ -77,6 +81,20 @@ describe("admin staff account PATCH", () => {
     const response = await patchUser({ name: "x" });
 
     expect(response.status).toBe(400);
+    expect(state.authUpdates).toHaveLength(0);
+  });
+
+  it("allows the settings admin to update a store/pack account", async () => {
+    state.uid = "hillkoff-admin-settings";
+    expect((await patchUser({ uid: "staff-1", active: true })).status).toBe(200);
+  });
+
+  it("does not let the settings admin change legacy accounts or admin email accounts", async () => {
+    state.uid = "hillkoff-admin-settings";
+    state.db.docs.set("legacy", { role: "driver" });
+    state.db.docs.set("allowlisted", { role: "pack", email: "admin@staff.hillkoff.local" });
+    expect((await patchUser({ uid: "legacy", active: true })).status).toBe(404);
+    expect((await patchUser({ uid: "allowlisted", active: true })).status).toBe(404);
     expect(state.authUpdates).toHaveLength(0);
   });
 });

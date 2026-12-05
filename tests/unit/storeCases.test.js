@@ -3,6 +3,11 @@ import * as cases from "../../lib/storeCases.js";
 const line = { id: "l1", sku: "A", name: "กาแฟ", unit: "ถุง", required: 10, received: 3, cancelled: 2, cancellationReason: "ลูกค้ายกเลิก", allocations: [] };
 const base = { sourceType: "transfer", sourceId: "t1", status: "open", category: "shortage", cause: "รอสินค้า", responsibleId: "u1", lines: [line] };
 describe("canonical store cases", () => {
+  it("keeps the picking branch and transfer staff separate from the case destination and owner", () => {
+    const transfer = { id: "t1", receipt: "incomplete", issueState: "resolved", fromBranchCode: "CP", toBranchCode: "HQ", preparerName: "ผู้จัดหนึ่ง", resolution: { byName: "ผู้แก้สอง" } };
+    const [item] = cases.mergeStoreCases({ transfers: [transfer], cases: [{ ...base, responsibleName: "ผู้ติดตามสาม", branchCode: "HQ" }] });
+    expect(item).toMatchObject({ pickingBranchCode: "CP", branchCode: "HQ", preparerName: "ผู้จัดหนึ่ง", resolverName: "ผู้แก้สอง", responsibleName: "ผู้ติดตามสาม" });
+  });
   it("uses an unambiguous stable source key", () => {
     expect(cases.caseId("transfer", "a_b")).not.toBe(cases.caseId("booking", "a_b"));
     expect(cases.caseId("transfer", "a_b")).toBe(cases.caseId("transfer", "a_b"));

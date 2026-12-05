@@ -285,6 +285,13 @@ describe("buildDailyReport", () => {
     expect(byUid.u2).toMatchObject({ transfer: 2, issues: 1, openIssues: 1, resolved: 1 });
     expect(byUid.u3).toMatchObject({ transfer: 1, issues: 1, openIssues: 0, resolved: 0 });
     expect(byUid.u1).toMatchObject({ transfer: 0, resolved: 1 });
+    const shortage = { id: "tr-0414", preparerName: "สโตร์ 3", resolverName: "สโตร์ 2", issueState: "resolved" };
+    expect(byUid.u3.transferDetails).toContainEqual(expect.objectContaining(shortage));
+    expect(byUid.u2.transferDetails).toContainEqual(expect.objectContaining(shortage));
+    expect(result.transferDetails.filter((row) => row.id === shortage.id)).toHaveLength(1);
+    expect(byUid.u1.transferDetails).toContainEqual(expect.objectContaining({
+      id: "tr-0399", serviceDate: YESTERDAY, resolvedServiceDate: TODAY, resolverName: "สโตร์ 1"
+    }));
   });
 
   it("attributes audits to the creator and ignores deleted ones", () => {

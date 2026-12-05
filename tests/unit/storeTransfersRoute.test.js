@@ -226,6 +226,13 @@ describe("store transfers route", () => {
   });
 
   describe("POST", () => {
+    it("allows the Thap Duea module with old settings and rejects a mismatched source branch", async () => {
+      const response = await call("POST", { pickingBranchCode: "TD", rows: [row({ fromBranchCode: "TD" })] });
+      expect(response.status).toBe(200);
+      expect((await response.json()).data[0]).toMatchObject({ fromBranchCode: "TD", fromBranchName: "โรงงานทับเดื่อ" });
+      expect((await call("POST", { pickingBranchCode: "TD", rows: [row({ transferNumber: "TR-0419" })] })).status).toBe(400);
+    });
+
     it("writes the document, a created history event and the registry row", async () => {
       const response = await call("POST", { rows: [row({ receipt: "incomplete", note: "แก้วขาด 100 ใบ" })] });
       const { data } = await response.json();
@@ -293,6 +300,28 @@ describe("store transfers route", () => {
   });
 
   describe("GET", () => {
+    it("scopes day counts, search and open issues to the picking branch", async () => {
+      const outgoing = await postOne({ receipt: "incomplete", note: "ขาดแก้ว" });
+      const incoming = await postOne({ transferNumber: "TR-0420", fromBranchCode: "BR01", toBranchCode: "WH", receipt: "incomplete", note: "ขาดแก้ว" });
+      for (const query of [`?date=${outgoing.serviceDate}&pickingBranchCode=WH`, "?q=TR-&pickingBranchCode=WH", "?alerts=true&pickingBranchCode=WH"]) {
+        const { data } = await (await call("GET", undefined, query)).json();
+        expect(data.items.map((item) => item.id)).toEqual([outgoing.id]);
+        if (data.summary) expect(data.summary.total).toBe(1);
+        if (data.count !== undefined) expect(data.count).toBe(1);
+      }
+      expect((await call("GET", undefined, `?id=${outgoing.id}&pickingBranchCode=WH`)).status).toBe(200);
+      expect((await call("GET", undefined, `?id=${incoming.id}&pickingBranchCode=WH`)).status).toBe(404);
+    });
+
+    it("searches the picking branch even when other branches have newer transfers", async () => {
+      const older = await postOne({ receipt: "incomplete", note: "ขาดแก้ว" });
+      for (let index = 0; index < 100; index++) {
+        state.db.docs.set(`store_transfers/incoming-${index}`, { fromBranchCode: "BR01", toBranchCode: "WH", note: "ขาดแก้ว", createdAt: "2099-01-01T00:00:00Z" });
+      }
+      const { data } = await (await call("GET", undefined, "?q=%E0%B9%81%E0%B8%81%E0%B9%89%E0%B8%A7&pickingBranchCode=WH")).json();
+      expect(data.items.map((item) => item.id)).toEqual([older.id]);
+    });
+
     it("lists a day sorted open first with a summary that ignores deleted documents", async () => {
       const complete = await postOne({ transferNumber: "TR-0001" });
       const open = await postOne({ transferNumber: "TR-0002", receipt: "incomplete", note: "ขาด" });
@@ -415,6 +444,16 @@ describe("store transfers route", () => {
   });
 
   describe("PATCH resolve / reopen", () => {
+    it("records a selected resolver from the roster separately from the recording user", async () => {
+      const open = await postOne({ receipt: "incomplete", note: "ขาด" });
+      const response = await call("PATCH", { id: open.id, action: "resolve", text: "รับเพิ่ม", resolverUid: "store-2", resolverName: "ชื่อปลอม" });
+      expect(response.status).toBe(200);
+      const { data } = await response.json();
+      expect(data.resolution).toMatchObject({ byUid: "store-2", byName: "สโตร์สอง" });
+      expect(data.updatedBy).toBe("สโตร์หนึ่ง");
+      expect(state.db.docs.get(`store_cases/transfer_${open.id}`).history.at(-1)).toMatchObject({ action: "closed", actorUid: "store-2", recordedByUid: "store-1" });
+    });
+
     it("requires resolution text, resolves once, then answers 409", async () => {
       const open = await postOne({ receipt: "incomplete", note: "ขาด" });
       expect((await call("PATCH", { id: open.id, action: "resolve", text: "  " })).status).toBe(400);

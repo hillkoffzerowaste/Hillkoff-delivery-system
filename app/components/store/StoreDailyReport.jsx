@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { bangkokMonthRange, fmt, lastNDates, pct, thaiDateLabel, thaiMonthLabel } from "../../../lib/storeFormat.js";
-import { TIMELINE_TAGS, hoursOf, jobsOf, monthText, personText, teamText, unattributedText } from "../../../lib/storeDailyReport.js";
+import { fmt, pct, thaiDateLabel } from "../../../lib/storeFormat.js";
+import { TIMELINE_TAGS, hoursOf, jobsOf, unattributedText } from "../../../lib/storeDailyReport.js";
 import StorePackQuality from "./StorePackQuality.jsx";
 import { WORK_LOG_LIMITS, validateWorkLog, workLogHours } from "../../../lib/storeWorkLog.js";
 import { DUTY_LIMITS, dutyText, validateDuty } from "../../../lib/storeDuty.js";
@@ -11,10 +11,6 @@ import StorePlanningPanel from "./StorePlanningPanel.jsx";
 import "./StoreDailyReport.css";
 
 const REFRESH_MS = 900_000;
-const TEXT_BOX_ID = "line-report-text";
-const COPY_OK = "คัดลอกรายงานแล้ว · วางในกลุ่ม LINE ได้เลย";
-const COPY_FAILED = "เบราว์เซอร์นี้ไม่อนุญาตให้คัดลอกอัตโนมัติ · กรุณาเลือกข้อความในกล่องแล้วคัดลอกเอง";
-const TABS = [["team", "ภาพรวมทั้งทีม"], ["person", "รายบุคคล"], ["month", "วัดผลรายเดือน"]];
 const TAG_CLASS = {
   [TIMELINE_TAGS.booking]: "is-neutral",
   [TIMELINE_TAGS.online]: "is-neutral",
@@ -30,43 +26,6 @@ const bangkokToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ba
 const bangkokNowHHmm = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 // Only people from the store roster can own a work log; names seen only on old documents are shown but not editable.
 const canLogFor = (person) => Boolean(person?.uid) && !person.uid.startsWith("name:");
-
-function lastNMonths(todayKey, n) {
-  const [year, month] = todayKey.split("-").map(Number);
-  return Array.from({ length: n }, (_, offset) => {
-    const index = year * 12 + (month - 1) - (n - 1 - offset);
-    return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
-  });
-}
-
-// Current month runs 1..today; earlier months run to their last day.
-function monthEndDay(monthKey, todayKey) {
-  return monthKey === todayKey.slice(0, 7) ? Number(todayKey.slice(8)) : Number(bangkokMonthRange(monthKey).to.slice(8));
-}
-
-function selectTextBox() {
-  const box = document.getElementById(TEXT_BOX_ID);
-  box.focus();
-  box.select();
-  return document.execCommand("copy");
-}
-
-// Clipboard API first; falls back to selecting the visible textarea. Always resolves to a boolean.
-export async function copyText(text, { clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined, execCommand = selectTextBox } = {}) {
-  try {
-    if (clipboard && typeof clipboard.writeText === "function") {
-      await clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fall through to the selection fallback
-  }
-  try {
-    return Boolean(await execCommand(text));
-  } catch {
-    return false;
-  }
-}
 
 function StatCard({ label, value, note, tone }) {
   return <article className={tone ? `sd-card is-${tone}` : "sd-card"}><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
@@ -116,7 +75,7 @@ function TeamLogs({ people }) {
         <thead><tr><th scope="col">เวลา</th><th scope="col">พนักงาน</th><th scope="col">งานที่รับผิดชอบ</th><th scope="col">สถานที่ปฏิบัติงาน</th><th scope="col">ผลงาน / ปัญหาที่พบ</th></tr></thead>
         <tbody>{logs.map((log) => <tr key={log.id}><td className="sd-strong">{workLogHours(log)}</td><th scope="row">{log.staffName}</th><td>{log.activity}</td><td>{log.location || "—"}</td><td className="sd-log-detail">{log.detail || "—"}</td></tr>)}</tbody>
       </table>
-    </div> : <p className="muted">ยังไม่มีพนักงานลงบันทึกงานในวันนี้ · ให้พนักงานไปที่แท็บรายบุคคล คลิกชื่อตัวเอง แล้วลงงานที่ทำ</p>}
+    </div> : <p className="muted">ยังไม่มีบันทึกงานในวันนี้ เลือกชื่อพนักงานเพื่อเพิ่มบันทึก</p>}
   </div>;
 }
 
@@ -226,22 +185,17 @@ function DutyPanel({ apiFetch, person, date, dateLabel, onChanged }) {
   </div>;
 }
 
-function PersonView({ data, person, dateLabel, today, onPickPerson, onPickDate, apiFetch, onLogsChanged, logVersion }) {
+function PersonView({ data, person, dateLabel, today, onPickDate, apiFetch, onLogsChanged, logVersion }) {
   if (!person) return <section aria-label="รายบุคคล" className="sd-section"><p className="sd-holiday">ยังไม่มีพนักงานสโตร์ในระบบ</p></section>;
   const week = data.week.map((day) => ({ day, entry: day.byUid[person.uid] || {} }));
   return <section aria-label="รายบุคคล" className="sd-section">
-    <div className="sd-block">
-      <h3>คลิกชื่อตัวเอง เพื่อลงงานประจำวันและดูปฏิทินส่วนตัว</h3>
-      <div role="group" aria-label="เลือกพนักงานสโตร์" className="sd-people">
-        {data.people.map((p) => <button key={p.uid} type="button" className={p.uid === person.uid ? "sd-person is-active" : "sd-person"} aria-pressed={p.uid === person.uid} onClick={() => onPickPerson(p.uid)}>{p.name}</button>)}
-      </div>
-    </div>
     <div className="store-report-kpis sd-kpis">
       <StatCard label={`งานรวม · ${person.name}`} value={jobsOf(person)} note={dateLabel} />
       <StatCard label="ช่วงเวลาเอกสารในระบบ" value={hoursOf(person)} note="จากรายการแรก–รายการสุดท้าย ไม่ใช่เวลาเข้างาน" tone="ok" />
       <StatCard label="ใบโอนที่จัด" value={person.transfer} note={`ไม่ครบ ${person.issues} · ค้าง ${person.openIssues} · แก้ไขปัญหา ${person.resolved}`} tone="problem" />
       <StatCard label="Internal Audit" value={fmt(person.auditItems)} note={`รายการ · ${person.auditDocs} เอกสาร · ตรง ${pct(person.auditItems - person.mismatch, person.auditItems)}`} tone="info" />
     </div>
+    <TransferDetails rows={person.transferDetails || []} />
     {canLogFor(person) && <DutyPanel key={`duty:${person.uid}:${data.date}:${dutyText(person.duty)}:${dutyText(person.duty?.standing)}`} apiFetch={apiFetch} person={person} date={data.date} dateLabel={dateLabel} onChanged={onLogsChanged} />}
     <div className="sd-person-grid">
     {canLogFor(person) && <WorkLogPanel key={`${person.uid}:${data.date}`} apiFetch={apiFetch} person={person} date={data.date} today={today} onChanged={onLogsChanged} />}
@@ -281,156 +235,117 @@ function PersonView({ data, person, dateLabel, today, onPickPerson, onPickDate, 
   </section>;
 }
 
-function MonthView({ data }) {
-  const rows = data.people.map((m) => ({ m, jobs: jobsOf(m), avg: m.days ? jobsOf(m) / m.days : 0 }));
-  const maxAvg = Math.max(0, ...rows.map((row) => row.avg));
-  return <section aria-label="วัดผลรายเดือน" className="sd-section">
-    <div className="store-report-table-wrap sd-table-wrap">
-      <table className="sd-table sd-table-month" aria-label="วัดผลรายเดือนรายบุคคล">
-        <thead><tr><th scope="col">ชื่อสโตร์</th><th scope="col" className="num">วันที่มีเอกสาร</th><th scope="col" className="num">ใบสั่งจอง</th><th scope="col" className="num">ออนไลน์</th><th scope="col" className="num">ใบโอน</th><th scope="col" className="num">Audit</th><th scope="col" className="num">งานรวม</th><th scope="col">เฉลี่ยงาน/วัน</th><th scope="col" className="num">ใบโอนครบ</th><th scope="col" className="num">ปัญหาที่ปิดแล้ว</th><th scope="col" className="num">ตรวจนับ</th><th scope="col" className="num">ความแม่นยำ</th><th scope="col" className="num">บันทึกงาน</th></tr></thead>
-        <tbody>{rows.map(({ m, jobs, avg }) => <tr key={m.uid}>
-          <th scope="row">{m.name}</th>
-          <td className="num">{m.days}</td>
-          <td className="num">{fmt(m.booking)}</td><td className="num">{fmt(m.online)}</td><td className="num">{fmt(m.transfer)}</td><td className="num">{fmt(m.auditDocs)}</td>
-          <td className="num sd-strong">{fmt(jobs)}</td>
-          <td><div className="sd-avg"><div className="sd-bar" aria-hidden="true"><div style={{ width: `${maxAvg ? Math.round((avg / maxAvg) * 100) : 0}%` }} /></div><span>{avg.toFixed(1)}</span></div></td>
-          <td className="num">{pct(m.transfer - m.issues, m.transfer)}</td>
-          <td className={m.resolved < m.issues ? "num sd-issue-open" : "num sd-resolved-ok"}>{m.resolved} / {m.issues}</td>
-          <td className="num">{fmt(m.auditItems)}</td>
-          <td className="num">{pct(m.auditItems - m.mismatch, m.auditItems)}</td>
-          <td className="num">{fmt(m.logs || 0)}</td>
+
+export function TransferDetails({ rows }) {
+  return <section className="sd-block" aria-label="ใบโอนสินค้าในรายงาน">
+    <h3>ใบโอนสินค้า</h3>
+    {rows.length ? <div className="store-report-table-wrap sd-table-wrap">
+      <table className="sd-table" aria-label="ผู้จัดและผู้แก้ไขใบโอนสินค้า">
+        <thead><tr>
+          <th scope="col">เลขใบโอน</th><th scope="col">สาขาต้นทาง → ปลายทาง</th>
+          <th scope="col">ผู้จัดสินค้า</th><th scope="col">ผู้แก้ไข</th><th scope="col">สถานะและรายละเอียด</th>
+        </tr></thead>
+        <tbody>{rows.map((row) => <tr key={row.id}>
+          <th scope="row">{row.transferNumber || "—"}</th>
+          <td>{row.fromBranch || "—"} → {row.toBranch || "—"}</td>
+          <td>{row.preparerName || "ไม่ระบุ"}</td>
+          <td>{row.resolverName || "—"}</td>
+          <td>
+            {row.receipt === "incomplete"
+              ? <strong className={row.issueState === "resolved" ? undefined : "sd-issue-open"}>สินค้าไม่ครบ · {row.issueState === "resolved" ? "แก้ไขแล้ว" : "รอแก้ไข"}</strong>
+              : <strong>สินค้าครบ</strong>}
+            {row.note && <div>{row.note}</div>}
+            {row.resolutionText && <div>{row.resolutionText}</div>}
+          </td>
         </tr>)}</tbody>
       </table>
-    </div>
-    {unattributedText(data.unattributed) && <p className="sd-note">{unattributedText(data.unattributed)}</p>}
-    <p className="sd-note">ตัวชี้วัดเริ่มต้น: งานรวม = ใบสั่งจอง + ใบขายออนไลน์ + ใบโอนที่จัด + เอกสาร Audit · ใบโอนครบ = ใบโอนที่รับครบ ÷ ใบโอนที่จัด · ปัญหาที่ปิดแล้ว = ใบโอนไม่ครบที่แก้ไขแล้ว ÷ ใบโอนไม่ครบ · ความแม่นยำ = สินค้าตรง ÷ ตรวจนับทั้งหมด</p>
+    </div> : <p className="muted">ไม่มีใบโอนที่จัดหรือแก้ไขในวันที่เลือก</p>}
   </section>;
 }
 
-export function LegacyStoreDailyReport({ apiFetch, storeLabel = "สโตร์ WH", showHeading = true }) {
+export default function StoreDailyReport({ apiFetch, showHeading = true }) {
   const [today] = useState(bangkokToday);
-  const [tab, setTab] = useState("team");
   const [date, setDate] = useState(today);
-  const [month, setMonth] = useState(today.slice(0, 7));
   const [personUid, setPersonUid] = useState("");
   const [cache, setCache] = useState({});
   const [errors, setErrors] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState(null);
+  const [pendingDate, setPendingDate] = useState("");
   const [logVersion, setLogVersion] = useState(0);
+  const pending = useRef(new Set());
 
-  const kind = tab === "month" ? "month" : "date";
-  const value = kind === "month" ? month : date;
-  const key = `${kind}:${value}`;
+  const data = cache[date];
+  const error = errors[date];
+  const busy = pendingDate === date;
+  const people = data?.people || [];
+  const person = people.find((row) => row.uid === personUid);
 
-  // fresh: the person asked for new numbers (refresh, retry, after a save), so skip the server's short cache.
-  const load = useCallback(async (force, fresh = false) => {
-    if (!force && cache[key]) return;
-    setBusy(true);
+  const load = useCallback(async (fresh = false) => {
+    if (pending.current.has(date)) return;
+    pending.current.add(date);
+    setPendingDate(date);
     try {
-      const res = await apiFetch(`/api/store/daily-report?${kind}=${encodeURIComponent(value)}${fresh ? "&fresh=1" : ""}`);
-      const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || "โหลดรายงานไม่สำเร็จ");
-      setCache((current) => ({ ...current, [key]: json.data }));
-      setErrors((current) => ({ ...current, [key]: "" }));
-    } catch (error) {
-      setErrors((current) => ({ ...current, [key]: error.message || "โหลดรายงานไม่สำเร็จ" }));
+      const query = new URLSearchParams({ date });
+      if (fresh) query.set("fresh", "1");
+      const response = await apiFetch("/api/store/daily-report?" + query);
+      const json = await response.json();
+      if (!response.ok || !json.ok) throw new Error(json.error || "โหลดรายงานไม่สำเร็จ");
+      setCache((current) => ({ ...current, [date]: json.data }));
+      setErrors((current) => ({ ...current, [date]: "" }));
+    } catch (loadError) {
+      setErrors((current) => ({ ...current, [date]: loadError.message || "โหลดรายงานไม่สำเร็จ" }));
     } finally {
-      setBusy(false);
+      pending.current.delete(date);
+      setPendingDate((current) => current === date ? "" : current);
     }
-  }, [apiFetch, cache, key, kind, value]);
+  }, [apiFetch, date]);
 
   useEffect(() => {
-    const initial = setTimeout(() => { void load(false); }, 0);
+    if (data || error) return undefined;
+    const initial = setTimeout(() => void load(), 0);
     return () => clearTimeout(initial);
-  }, [load]);
+  }, [data, error, load]);
 
   useEffect(() => {
-    // Only today's numbers move; past days and months refresh on the button, saving repeated reads.
-    if (kind !== "date" || value !== today) return undefined;
-    const interval = setInterval(() => { if (document.visibilityState === "visible") void load(true); }, REFRESH_MS);
+    if (date !== today) return undefined;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_MS);
     return () => clearInterval(interval);
-  }, [load, kind, value, today]);
+  }, [date, today, load]);
 
-  // A failed refresh keeps the last good data on screen (with the error and a retry above it), so a
-  // work log being typed in the personal view is never unmounted by a brief network drop.
-  const dayData = cache[`date:${date}`];
-  const monthData = cache[`month:${month}`];
-  const active = kind === "month" ? monthData : dayData;
-  const people = dayData?.people || [];
-  const person = people.find((p) => p.uid === personUid) || people[0];
-  const dateOptions = useMemo(() => {
-    const keys = lastNDates(today, 7);
-    return keys.includes(date) ? keys : [...keys, date].sort();
-  }, [today, date]);
-  const monthOptions = useMemo(() => lastNMonths(today, 6), [today]);
-  const dateLabel = thaiDateLabel(date);
-
-  let line = { title: "", text: "" };
-  if (tab === "team" && dayData) line = { title: `ทั้งทีม ${dateLabel}`, text: teamText({ dateKey: date, rows: dayData.people, openIssues: dayData.openIssues, unattributed: dayData.unattributed, packQuality: dayData.packQuality, storeLabel }) };
-  if (tab === "person" && dayData && person) line = { title: `${person.name} ${dateLabel}`, text: personText({ dateKey: date, person, storeLabel }) };
-  if (tab === "month" && monthData) line = { title: `สรุปรายเดือน ${thaiMonthLabel(month)}`, text: monthText({ rangeLabel: monthData.rangeLabel, rows: monthData.people, unattributed: monthData.unattributed, storeLabel }) };
-  if (line.text) line.text += "\nหมายเหตุ: ใบสั่งจองและออนไลน์นับตามผู้ตรวจสโตร์ล่าสุด · ใบโอนนับตามผู้จัด · เวลาเป็นเวลาบันทึกรายการ";
-  if (line.text && kind === "date" && dayData?.openIssuesCapped && tab === "team") line.text += "\nหมายเหตุ: รายการใบโอนค้างแสดงไม่ครบ";
-  if (line.text && kind === "date" && dayData?.ordersCapped) line.text += "\nหมายเหตุ: ข้อมูลตรวจออเดอร์ไม่ครบ จึงไม่แสดงรายการตรวจออเดอร์";
-  if (!line.title) line.title = tab === "month" ? `สรุปรายเดือน ${thaiMonthLabel(month)}` : tab === "person" ? dateLabel : `ทั้งทีม ${dateLabel}`;
-  const rows = Math.min(22, line.text.split("\n").length + 1);
-
-  const choose = (setter) => (next) => { setter(next); setToast(null); };
-  const pickTab = choose(setTab);
-  const pickPerson = (uid) => { setPersonUid(uid); setToast(null); };
-  const openPerson = (uid) => { setPersonUid(uid); setTab("person"); setToast(null); };
-  const pickDate = choose(setDate);
-  const logsChanged = () => { setLogVersion((n) => n + 1); void load(true, true); };
-
-  async function copy() {
-    const ok = await copyText(line.text);
-    setToast({ text: ok ? COPY_OK : COPY_FAILED, tone: ok ? "ok" : "warn" });
+  function refreshWork() {
+    setLogVersion((version) => version + 1);
+    void load(true);
   }
 
-  const error = errors[key];
-  const loading = !active && !error;
   return <div className="sd-workspace">
     <header className="store-report-header sd-header">
       <div>
-        {showHeading && <><span className="store-report-eyebrow">DAILY STORE REPORT</span><h2>รายงานการขับเคลื่อนประจำวัน</h2></>}
-        <p>สรุปงานทั้งหมดของ{storeLabel} จากประวัติงานรายวัน · คัดลอกส่งกลุ่ม LINE ได้ · ดูย้อนหลังรายคนและวัดผลรายเดือน</p>
+        {showHeading && <h2>รายงานประจำวันสโตร์</h2>}
+        <div className="sd-line-commands" aria-label="คำสั่ง LINE สำหรับรายงานประจำวัน">
+          <span>ทั้งทีม <code>/รายงานประจำวัน</code></span>
+          <span>รายคน <code>/{person?.name || "ชื่อพนักงาน"}</code></span>
+        </div>
       </div>
       <div className="sd-tools">
-        {tab !== "month" && <><label>วันที่<select value={date} onChange={(e) => pickDate(e.target.value)}>{dateOptions.map((d) => <option key={d} value={d}>{thaiDateLabel(d)}{d === today ? " (วันนี้)" : ""}</option>)}</select></label><label>เลือกวันที่ย้อนหลัง<input type="date" value={date} max={today} onChange={(e) => { if (e.target.value) pickDate(e.target.value); }} /></label></>}
-        {tab === "month" && <label>เดือน<select value={month} onChange={(e) => { setMonth(e.target.value); setToast(null); }}>{monthOptions.map((m) => <option key={m} value={m}>{thaiMonthLabel(m, { endDay: monthEndDay(m, today) })}</option>)}</select></label>}
-        <button type="button" className="secondary" onClick={() => load(true, true)} disabled={busy}><RefreshCw size={16} /> {busy ? "กำลังโหลด" : "รีเฟรช"}</button>
+        <label>วันที่<input type="date" max={today} value={date} onChange={(event) => {
+          if (event.target.value && event.target.value <= today) setDate(event.target.value);
+        }} /></label>
+        <label>พนักงาน<select value={person?.uid || ""} disabled={!data} onChange={(event) => setPersonUid(event.target.value)}>
+          <option value="">ทั้งทีม</option>
+          {people.map((row) => <option key={row.uid} value={row.uid}>{row.name}</option>)}
+        </select></label>
+        <button type="button" className="secondary" onClick={() => load(true)} disabled={busy}><RefreshCw size={16} /> รีเฟรช</button>
       </div>
     </header>
-
-    <div role="tablist" aria-label="มุมมองรายงาน" className="sd-tabs">
-      {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : undefined} onClick={() => pickTab(id)}>{label}</button>)}
-    </div>
-    <p className="sd-note">ใบสั่งจองและใบขายออนไลน์แยกตามผู้ตรวจสโตร์ล่าสุดที่ระบุในเอกสาร · ใบโอนแยกตามผู้จัด · ช่วงเวลาเป็นเวลาที่ระบบบันทึกรายการ</p>
-
-    {error && <p role="alert" className="sd-error">{error} <button type="button" onClick={() => load(true, true)} disabled={busy}>ลองอีกครั้ง</button></p>}
-    {kind === "date" && dayData?.ordersCapped && <p role="status" className="sd-error">ข้อมูลตรวจออเดอร์มีจำนวนมาก จึงไม่แสดงรายการตรวจออเดอร์ในรายงานนี้</p>}
-    {kind === "date" && dayData?.openIssuesCapped && <p role="status" className="sd-error">รายการใบโอนค้างมีจำนวนมาก รายการที่แสดงอาจไม่ครบ</p>}
-    {loading && <p role="status" className="muted">กำลังโหลดรายงาน...</p>}
-    {tab === "team" && dayData && <TeamView data={dayData} onPick={openPerson} />}
-    {tab === "team" && dayData && <StorePackQuality quality={dayData.packQuality} daily />}
-    {tab === "person" && dayData && <PersonView data={dayData} person={person} dateLabel={dateLabel} today={today} onPickPerson={pickPerson} onPickDate={pickDate} apiFetch={apiFetch} onLogsChanged={logsChanged} logVersion={logVersion} />}
-    {tab === "month" && monthData && <MonthView data={monthData} />}
-
-    <section aria-label="ข้อความส่งกลุ่ม LINE" className="panel sd-line">
-      <div className="panel-head">
-        <div>
-          <h3>ข้อความส่งกลุ่ม LINE · {line.title}</h3>
-          <p className="muted">ข้อความเปลี่ยนตามแท็บ วันที่ และคนที่เลือก · กดคัดลอกแล้ววางในกลุ่ม LINE ได้ทันที</p>
-        </div>
-        <button type="button" className="primary" onClick={copy} disabled={!line.text}>คัดลอกรายงาน</button>
-      </div>
-      <label className="sd-line-box">ตัวอย่างข้อความ<textarea id={TEXT_BOX_ID} readOnly rows={rows} value={line.text} /></label>
-      {toast && <p role="status" className={`sd-toast is-${toast.tone}`}>{toast.text}</p>}
-    </section>
-</div>;
-}
-
-export default function StoreDailyReport(props) {
-  return <LegacyStoreDailyReport {...props} />;
+    {error && <p className="sd-error" role="alert">{error}</p>}
+    {!data && !error && <p className="muted" role="status">กำลังโหลดรายงาน...</p>}
+    {data?.ordersCapped && <p className="sd-error" role="status">ข้อมูลตรวจออเดอร์เกินขีดจำกัด จึงไม่แสดงรายการตรวจออเดอร์</p>}
+    {data && !person && <>
+      <TeamView data={data} onPick={setPersonUid} />
+      <TransferDetails rows={data.transferDetails || []} />
+      <StorePackQuality quality={data.packQuality} daily />
+    </>}
+    {data && person && <PersonView data={data} person={person} dateLabel={thaiDateLabel(date)} today={today} onPickDate={setDate} apiFetch={apiFetch} onLogsChanged={refreshWork} logVersion={logVersion} />}
+  </div>;
 }

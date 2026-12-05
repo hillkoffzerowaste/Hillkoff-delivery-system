@@ -39,4 +39,9 @@ describe("auth validation for staff roles", () => {
 
     expect(await validate()).toMatchObject({ ok: true, valid: false, error: "PROFILE_NOT_FOUND" });
   });
+
+  it.each(["sales", "driver", "accounting", "admin"])("refuses a %s session at the staff login", async (role) => {
+    state.profile.role = role;
+    expect(await validate()).toMatchObject({ valid: false });
+  });
 });

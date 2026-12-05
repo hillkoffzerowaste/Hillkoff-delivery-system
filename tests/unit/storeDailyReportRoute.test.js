@@ -1,4 +1,5 @@
 import { resetCachedReads } from "../../lib/serverCache.js";
+import { handleStoreCommand, parseStoreCommand } from "../../lib/lineStoreBot.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ db: null, role: "store" }));
@@ -129,6 +130,20 @@ describe("GET /api/store/daily-report roles and validation", () => {
 });
 
 describe("GET /api/store/daily-report?date=", () => {
+  it("reuses the web report data for the LINE team and named reports", async () => {
+    const { data } = await (await get(`date=${DATE}`)).json();
+    const queries = log.length;
+    const team = await handleStoreCommand(state.db, parseStoreCommand("/รายงานประจำวัน", DATE));
+    expect(team).toContain(`ใบสั่งจอง ${data.team.booking}`);
+    expect(team).toContain(`ใบโอนที่จัด ${data.team.transfer}`);
+
+    const person = data.people.find(row => row.uid === "u2");
+    const individual = await handleStoreCommand(state.db, parseStoreCommand("/สโตร์ 2", DATE));
+    expect(individual).toContain(`รายงานประจำวัน · ${person.name}`);
+    expect(individual).toContain(`แก้ปัญหา ${person.resolved}`);
+    expect(log).toHaveLength(queries);
+  });
+
   it("returns people, team, open issues and a seven day week", async () => {
     const response = await get(`date=${DATE}`);
     const { ok, data } = await response.json();

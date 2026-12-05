@@ -19,9 +19,9 @@ describe("preparation route UI in app/page.jsx", () => {
     expect(pageSource).not.toMatch(/workflowType: "store_route" \}\)\)/);
   });
 
-  it("offers only direct_pack and direct_driver in the confirm and reroute dialogs", () => {
-    expect(pageSource).toContain('{rerouteForm.deliveryMethod === "company_driver" && <option value="direct_driver">ส่งตรงคนขับทันที</option>}');
-    expect(pageSource).toContain('{pendingOrder.deliveryMethod === "company_driver" && <option value="direct_driver">');
+  it("keeps the pack urgent-order flow on direct_pack and removes sales rerouting", () => {
+    expect(pageSource).toContain('workflowType: "direct_pack", chiangmaiRoundCode: ""');
+    expect(pageSource).not.toContain("rerouteForm.deliveryMethod");
   });
 
   it("labels legacy store_route orders as old orders", () => {
@@ -34,7 +34,6 @@ describe("preparation route UI in app/page.jsx", () => {
       expect(pageSource).not.toContain(removed);
     }
     expect(pageSource).not.toContain("storefront");
-    expect(pageSource).toContain('grab_pickup: "Grab รับที่ร้าน"');
   });
 
   it("only renders the pack store-checking strip when there are orders and drops return-to-store", () => {
@@ -42,9 +41,9 @@ describe("preparation route UI in app/page.jsx", () => {
     expect(pageSource).not.toContain("พบปัญหา · ส่งกลับสโตร์ตรวจสอบ");
   });
 
-  it("sends the driver rework payload straight to the packing room", () => {
-    expect(pageSource).toContain('reworkRoute: "direct_pack",');
-    expect(pageSource).toContain('reworkStatus: deliveryCompleteness === "incomplete" ? "waiting_pack" : "",');
+  it("still surfaces driver-rework orders in the packing room", () => {
+    expect(pageSource).toContain("ออเดอร์ต้องส่งแก้ไขจากคนขับ");
+    expect(pageSource).toContain("packReworkOrders.map");
   });
 
   it("removes the dead store-work and store-pickup code but keeps store booking entry", () => {

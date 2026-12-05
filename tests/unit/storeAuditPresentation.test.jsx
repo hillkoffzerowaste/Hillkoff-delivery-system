@@ -20,8 +20,10 @@ describe("store workspace presentation", () => {
 
   it("opens the daily report workflow directly with its LINE and personal tools", () => {
     const html = renderToStaticMarkup(<StoreDailyReport {...props} />);
-    expect(html).toContain('aria-label="มุมมองรายงาน"');
-    expect(html).toContain("ข้อความส่งกลุ่ม LINE");
+    expect(html).toContain("/รายงานประจำวัน");
+    expect(html).toContain('aria-label="คำสั่ง LINE สำหรับรายงานประจำวัน"');
+    expect(html).toMatch(/<label>พนักงาน<select/);
+    expect(html).not.toContain("ข้อความส่งกลุ่ม LINE");
     expect(html).not.toContain("ศูนย์ปฏิบัติการสโตร์");
   });
 

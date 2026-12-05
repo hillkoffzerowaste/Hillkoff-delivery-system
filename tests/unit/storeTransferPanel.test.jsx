@@ -24,6 +24,11 @@ const render = (settings) => renderToStaticMarkup(<StoreTransferPanel apiFetch={
 const field = (settings, id) => settings.documents.transfer.fields.find((item) => item.id === id);
 
 describe("StoreTransferPanel", () => {
+  it("offers the five picking branch modules, including the new factory", () => {
+    const html = render(settingsWith());
+    expect(html).toContain('aria-label="สาขาจัดสินค้า"');
+    for (const name of ["ช้างเผือก", "มหิดล", "สำนักงานใหญ่", "โรงงานป่าแพ่ง", "โรงงานทับเดื่อ"]) expect(html).toContain(`>${name}</button>`);
+  });
   it("rejects invalid, future and unexplained backdated documents before submission", () => {
     expect(transferDateError("", "", "2026-11-01")).toBeTruthy();
     expect(transferDateError("2026-02-30", "reason", "2026-11-01")).toBeTruthy();

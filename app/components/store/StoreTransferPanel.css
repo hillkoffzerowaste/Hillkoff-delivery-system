@@ -1,5 +1,7 @@
 /* Store transfer panel. Colors come only from the design tokens in globals.css :root. */
 .st-workspace { min-width: 0; }
+.st-picking-branches { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-bottom: var(--sp-6); }
+.st-picking-branches .st-chip { min-height: 44px; }
 
 .st-alert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-7); border: 1px solid var(--c-danger-light); border-radius: var(--r-lg); background: var(--c-danger-bg); color: var(--c-danger-deep); }
 .st-alert > svg { flex: none; }

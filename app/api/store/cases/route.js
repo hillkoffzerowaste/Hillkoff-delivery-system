@@ -56,10 +56,14 @@ export async function POST(request) {
       const status = prior?.status === "closed" && value.status !== "closed" ? "reopened" : value.status;
       const closed = status === "closed";
       const closureEvent = closed && prior?.status !== "closed";
-      const event = { action: closureEvent ? "closed" : status === "reopened" ? "reopened" : "updated", status, closure: value.closure, effectiveAt: actualNow, recordedAt: actualNow, actorUid: profile.uid, actorName: profile.name || "", note: value.closureReason || value.note };
+      const actorName = profile.name || profile.email || "";
+      if (value.sourceType === "transfer" && closureEvent && !actorName.trim()) throw fail("กรุณาระบุชื่อผู้แก้ไข");
+      const event = { action: closureEvent ? "closed" : status === "reopened" ? "reopened" : "updated", status, closure: value.closure, effectiveAt: actualNow, recordedAt: actualNow, actorUid: profile.uid, actorName, note: value.closureReason || value.note };
       const item = { ...value, status, sourceNumber: source.transferNumber || source.bookingNumber || source.documentNumber || value.sourceId, branchCode: source.toBranchCode || source.branchCode || "", createdAt: prior?.createdAt || (legacy ? "" : now), originDateEstimated: old?.originDateEstimated ?? true, discoveredAt: old?.discoveredAt || "", sourceCreatedAt: source.createdAt || "", updatedAt: now, recordedAt: actualNow, effectiveAt: actualNow, resolvedAt: closed ? (closureEvent ? actualNow : prior?.resolvedAt || "") : "", createdByUid: old?.createdByUid || profile.uid, updatedByUid: profile.uid, history: [...history, event] };
+      const resolution = closed && !closureEvent && source.resolution ? source.resolution : closed ? { at: item.resolvedAt, text: value.closureReason || "รับสินค้าครบจากทะเบียนเคส", byUid: profile.uid, byName: actorName } : null;
+      if (value.sourceType === "transfer") Object.assign(item, { pickingBranchCode: source.fromBranchCode || "", preparerName: source.preparerName || "", resolverName: resolution?.byName || "" });
       tx.set(ref, item);
-      if (value.sourceType === "transfer") tx.update(sourceRef, { issueState: closed ? "resolved" : "open", receipt: "incomplete", resolution: closed && !closureEvent && source.resolution ? source.resolution : closed ? { at: item.resolvedAt, text: value.closureReason || "รับสินค้าครบจากทะเบียนเคส", byUid: profile.uid, byName: profile.name || "" } : null, resolvedServiceDate: closed ? bangkokDateOf(item.resolvedAt) : "", updatedAt: sourceMutationVersion(source, actualNow), updatedByUid: profile.uid });
+      if (value.sourceType === "transfer") tx.update(sourceRef, { issueState: closed ? "resolved" : "open", receipt: "incomplete", resolution, resolvedServiceDate: closed ? bangkokDateOf(item.resolvedAt) : "", updatedAt: sourceMutationVersion(source, actualNow), updatedByUid: profile.uid });
       // Source facts (counts, receipt workflows) remain intact; compatibility readers use this status projection.
       // updatedAt lets stored daily summaries notice that the store closed (or reopened) the case.
       else tx.update(sourceRef, { caseStatus: status, caseClosure: value.closure, caseId: ref.id, caseUpdatedAt: now, updatedAt: sourceMutationVersion(source, actualNow) });

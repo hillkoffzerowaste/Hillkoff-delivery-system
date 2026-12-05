@@ -21,16 +21,18 @@ import {
   isBlankTransferRow,
   sortTransfersForDisplay,
   summarizeTransfers,
+  transferPickingSettings,
   validateTransferRow
 } from "../../../../lib/storeTransfers";
 
 export const runtime = "nodejs";
 
-// Every read is a single-field query (no composite index); filtering and sorting happen in memory.
+// Equality filters use Firestore's merged single-field indexes.
 // A result that hits the cap answers 422 instead of silently dropping rows.
 const MAX_ROWS = 50;
 const DAY_LIMIT = 250;
 const SEARCH_LIMIT = 100;
+const BRANCH_SEARCH_LIMIT = 1000;
 const ALERT_LIMIT = 200;
 const ALERT_RETURN_LIMIT = 100;
 const HISTORY_LIMIT = 200;
@@ -79,22 +81,22 @@ async function readSettings(db, transaction) {
   return normalizeStoreSettings(snap.exists ? snap.data() : undefined);
 }
 
-async function verifyPreparer(transaction, db, value, profile, settings) {
+async function verifyPreparer(transaction, db, value, profile, settings, label = "ผู้จัดใบโอน") {
   if (value.preparerUid === profile.uid) {
     value.preparerName = profile.name || profile.email || profile.uid;
     return;
   }
   const person = settings.staff.find((entry) => entry.id === value.preparerUid);
   if (person) {
-    if (!person.active) throw httpError("ผู้จัดใบโอนไม่ใช่พนักงานสโตร์ที่ใช้งานอยู่", 400);
+    if (!person.active) throw httpError(`${label}ไม่ใช่พนักงานสโตร์ที่ใช้งานอยู่`, 400);
     value.preparerName = person.name;
     return;
   }
-  if (!validDocId(value.preparerUid)) throw httpError("ผู้จัดใบโอนไม่ถูกต้อง", 400);
+  if (!validDocId(value.preparerUid)) throw httpError(`${label}ไม่ถูกต้อง`, 400);
   const snap = await transaction.get(db.collection("users").doc(value.preparerUid));
   const user = snap.exists ? snap.data() : null;
   if (!user || user.role !== "store" || user.active === false || ["disabled", "rejected"].includes(user.status)) {
-    throw httpError("ผู้จัดใบโอนไม่ใช่พนักงานสโตร์ที่ใช้งานอยู่", 400);
+    throw httpError(`${label}ไม่ใช่พนักงานสโตร์ที่ใช้งานอยู่`, 400);
   }
   value.preparerName = clean(user.name || user.username || String(user.email || "").split("@")[0] || value.preparerUid, 160);
 }
@@ -120,9 +122,11 @@ export async function GET(request) {
     const { db } = await requireProfile(request, ["store", "admin"]);
     const params = new URL(request.url).searchParams;
     const collection = db.collection(STORE_TRANSFERS_COLLECTION);
+    const pickingBranchCode = clean(params.get("pickingBranchCode"), 30).toUpperCase();
+    const scoped = pickingBranchCode ? collection.where("fromBranchCode", "==", pickingBranchCode) : collection;
 
     if (params.get("alerts") === "true") {
-      const snap = await collection.where("issueState", "==", "open").limit(ALERT_LIMIT + 1).get();
+      const snap = await scoped.where("issueState", "==", "open").limit(ALERT_LIMIT + 1).get();
       const open = snap.docs.map(toItem).filter((item) => !item.deletedAt)
         .sort((a, b) => Date.parse(a.createdAt || 0) - Date.parse(b.createdAt || 0));
       const capped = snap.docs.length > ALERT_LIMIT;
@@ -135,7 +139,7 @@ export async function GET(request) {
       if (!validDocId(id)) return fail("รหัสใบโอนไม่ถูกต้อง", 400);
       const ref = collection.doc(id);
       const snap = await ref.get();
-      if (!snap.exists) return fail("ไม่พบใบโอน", 404);
+      if (!snap.exists || (pickingBranchCode && snap.data().fromBranchCode !== pickingBranchCode)) return fail("ไม่พบใบโอน", 404);
       const history = await ref.collection("history").orderBy("at", "desc").limit(HISTORY_LIMIT).get();
       return Response.json({ ok: true, data: { ...toItem(snap), history: history.docs.map(toItem) } });
     }
@@ -143,14 +147,22 @@ export async function GET(request) {
     const includeDeleted = params.get("includeDeleted") === "true";
     const queryText = clean(params.get("q"), 200);
     if (queryText) {
-      const snap = await collection.orderBy("createdAt", "desc").limit(SEARCH_LIMIT).get();
-      const items = filterTransfers(snap.docs.map(toItem).filter((item) => includeDeleted || !item.deletedAt), { query: queryText });
+      const snap = pickingBranchCode
+        ? await scoped.limit(BRANCH_SEARCH_LIMIT + 1).get()
+        : await collection.orderBy("createdAt", "desc").limit(SEARCH_LIMIT).get();
+      if (pickingBranchCode && snap.docs.length > BRANCH_SEARCH_LIMIT) {
+        const exact = await scoped.where("transferNumber", "==", queryText.toUpperCase()).limit(SEARCH_LIMIT).get();
+        const items = exact.docs.map(toItem).filter((item) => includeDeleted || !item.deletedAt);
+        if (!items.length) return fail("ข้อมูลค้นหาเกินขีดจำกัด กรุณาระบุเลขที่ใบโอนเต็ม", 422);
+        return Response.json({ ok: true, data: { items } });
+      }
+      const items = filterTransfers(snap.docs.map(toItem).filter((item) => includeDeleted || !item.deletedAt), { query: queryText, pickingBranchCode });
       return Response.json({ ok: true, data: { items } });
     }
 
     const date = params.get("date") || bangkokDateKey();
     if (!bangkokDayRange(date)) return fail("วันที่ไม่ถูกต้อง", 400);
-    const snap = await collection.where("serviceDate", "==", date).limit(DAY_LIMIT + 1).get();
+    const snap = await scoped.where("serviceDate", "==", date).limit(DAY_LIMIT + 1).get();
     if (snap.docs.length > DAY_LIMIT) return fail("ข้อมูลใบโอนในวันนี้มากเกินขีดจำกัด", 422);
     const rows = snap.docs.map(toItem);
     const items = sortTransfersForDisplay(rows.filter((item) => includeDeleted || !item.deletedAt));
@@ -180,12 +192,17 @@ export async function POST(request) {
     // Everything is validated and reserved inside one transaction so a bad or duplicate row writes nothing.
     await db.runTransaction(async (transaction) => {
       saved = [];
-      const settings = await readSettings(db, transaction);
+      const configured = await readSettings(db, transaction);
+      const pickingBranchCode = clean(body.pickingBranchCode, 30).toUpperCase();
+      const picking = transferPickingSettings(configured);
+      if (pickingBranchCode && !picking.locations.some((branch) => branch.code === pickingBranchCode)) throw httpError("สาขาจัดสินค้าไม่ถูกต้อง", 400);
+      const settings = pickingBranchCode ? picking.settings : configured;
       const cfg = settings.documents.transfer;
       const seen = new Set();
       for (const row of filled) {
         const checked = validateTransferRow(row, { settings, profile });
         if (!checked.ok) throw httpError(checked.error, checked.status);
+        if (pickingBranchCode && checked.value.fromBranchCode !== pickingBranchCode) throw httpError("สาขาต้นทางไม่ตรงกับสาขาจัดสินค้า", 400);
         if (body.serviceDate !== undefined && cfg.pattern === "yymm" && !lockedNumberPrefixes(cfg, serviceDate, checked.value.fromBranchCode).some((prefix) => checked.value.transferNumber.startsWith(prefix))) {
           throw httpError("ปีเดือนในเลขที่ใบโอนไม่ตรงกับวันที่เอกสาร", 400);
         }
@@ -238,8 +255,15 @@ export async function PATCH(request) {
       const snap = await transaction.get(ref);
       if (!snap.exists) throw httpError("ไม่พบใบโอน", 404);
       const doc = snap.data();
+      let resolver = profile;
+      if (action === "resolve" && body.resolverUid !== undefined) {
+        const selected = { preparerUid: clean(body.resolverUid, 200) };
+        if (!selected.preparerUid) throw httpError("กรุณาระบุชื่อผู้แก้ไข", 400);
+        await verifyPreparer(transaction, db, selected, profile, await readSettings(db, transaction), "ผู้แก้ไข");
+        resolver = { uid: selected.preparerUid, name: selected.preparerName };
+      }
       const patch = action === "resolve"
-        ? applyTransferResolve(doc, { text: body?.text, profile, now })
+        ? applyTransferResolve(doc, { text: body?.text, profile, resolver, now })
         : applyTransferReopen(doc, { profile, now });
       const before = pick(doc, ["issueState", "resolution", "resolvedServiceDate"]);
       const after = pick(patch, ["issueState", "resolution", "resolvedServiceDate"]);
@@ -278,7 +302,8 @@ export async function PUT(request) {
         throw httpError("ใบโอนมีการเปลี่ยนแปลงแล้ว กรุณาปิดหน้าต่างแก้ไขและเปิดรายการใหม่", 409);
       }
 
-      const settings = await readSettings(db, transaction);
+      const configured = await readSettings(db, transaction);
+      const settings = transferPickingSettings(configured).settings;
       const cfg = settings.documents.transfer;
       const serviceDate = body.serviceDate === undefined ? (doc.serviceDate || bangkokDateKey(doc.createdAt)) : clean(body.serviceDate, 20);
       if (!bangkokDayRange(serviceDate)) throw httpError("วันที่เอกสารไม่ถูกต้อง", 400);

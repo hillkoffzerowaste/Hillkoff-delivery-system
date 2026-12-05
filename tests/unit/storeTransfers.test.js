@@ -12,6 +12,7 @@ import {
   sortTransfersForDisplay,
   summarizeTransfers,
   transferResolveHours,
+  transferPickingSettings,
   transferStatus,
   validateTransferRow
 } from "../../lib/storeTransfers.js";
@@ -44,6 +45,12 @@ function check(row, settings = settingsWith(), options = {}) {
 }
 
 describe("validateTransferRow", () => {
+  it("keeps a named picker for shortages even when the normal picker field is hidden", () => {
+    const settings = settingsWith((s) => { s.documents.transfer.fields.find((f) => f.id === "preparer").show = false; });
+    expect(check({ receipt: "incomplete", note: "ขาด" }, settings).value.preparerName).toBe("สโตร์สอง");
+    expect(check({ receipt: "incomplete", note: "ขาด", preparerUid: "", preparerName: "" }, settings, { profile: null })).toMatchObject({ ok: false, error: "กรุณาระบุชื่อผู้จัด" });
+  });
+
   it("normalizes a valid row and snapshots branch names", () => {
     const result = check({});
     expect(result).toEqual({
@@ -137,6 +144,14 @@ describe("validateTransferRow", () => {
     expect(check({ receipt: "" })).toMatchObject({ ok: false, error: "กรุณาเลือกผลรับสินค้า" });
     expect(check({ receipt: "maybe" }).ok).toBe(false);
   });
+});
+
+it("retains an existing picking branch identity and adds missing picking locations", () => {
+  const settings = settingsWith((s) => s.branches.push({ code: "TAB", name: "สาขาทับเดื่อ", type: "คลังสินค้า", active: true, warehouses: [{ id: "wh", name: "คลังผลิต", active: true }] }));
+  const picking = transferPickingSettings(settings);
+  expect(picking.locations.map((branch) => branch.code)).toEqual(["CP", "MH", "HQ", "PP", "TAB"]);
+  expect(picking.settings.branches.find((branch) => branch.code === "TAB")).toBe(settings.branches.at(-1));
+  expect(picking.settings.branches.some((branch) => branch.code === "TD")).toBe(false);
 });
 
 describe("isBlankTransferRow", () => {

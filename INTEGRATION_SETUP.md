@@ -9,32 +9,12 @@
 ตอนนี้ทุก endpoint รับเฉพาะ Firebase ID token ของผู้ใช้ในระบบเท่านั้น ถ้าต้องเปิดให้แอปภายนอกเชื่อมอีกครั้ง
 ให้ย้อนดูโค้ดเดิมจากประวัติ git แทนการเขียนใหม่
 
-## Google Login + OTP (Firebase)
+## การเข้าสู่ระบบสโตร์ ห้องแพ็ค และผู้ดูแลระบบ
 
-1. Firebase Console -> Authentication -> Sign-in method -> enable Google.
-2. Add the app domain to Firebase Authorized domains.
-3. Set these environment variables:
-   - `NEXT_PUBLIC_FIREBASE_API_KEY`
-   - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
-   - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
-   - `NEXT_PUBLIC_FIREBASE_APP_ID`
-   - `FIREBASE_SERVICE_ACCOUNT_JSON`
-4. For local Chrome testing only, set `OTP_DEV_MODE=true`. The login screen will show the generated 6-digit OTP after Google sign-in.
-5. For production, keep `OTP_DEV_MODE=false` and connect an email/SMS sender to `app/api/auth/google/start/route.js`.
-
-Flow:
-
-1. User selects role.
-2. User signs in with Google.
-3. Server verifies Firebase ID token and creates an `otp_sessions` document with 5-minute expiry.
-4. User enters OTP.
-5. Server marks OTP used, writes `users`, `users_by_phone`, `login_events`, and lets the app continue.
-
-Rules prepared:
-
-- Sales must use an email ending in `@hillkoff.com`.
-- Drivers may use personal Google accounts, but driver role still needs a phone number to bind profile data.
-- Admins must be listed in `ADMIN_EMAIL_ALLOWLIST` as comma-separated emails.
+- หน้า `/` ใช้บัญชีพนักงาน Firebase Authentication ที่มีโปรไฟล์เปิดใช้งานและ role `store` หรือ `pack` หน้าเข้าสู่ระบบเดิมสำหรับฝ่ายขาย คนขับ และบัญชีปิดการรับคำขอใหม่แล้ว
+- หน้า `/admin/settings` ใช้ชื่อผู้ใช้ `dev01` และรหัสผ่านจาก `ADMIN_SETTINGS_PASSWORD` ตั้งค่าไว้ใน `.env.local` สำหรับเครื่องทดสอบ และผูก Secret Manager เป็นตัวแปรฝั่งเซิร์ฟเวอร์ที่มี availability `RUNTIME` สำหรับ Firebase App Hosting
+- Firebase Admin SDK ใช้ service account ลงนาม custom token หากใช้ Application Default Credentials บน Firebase App Hosting ให้ตรวจสิทธิ์ `iam.serviceAccounts.signBlob` ของ runtime service account ก่อนเปิดใช้
+- แอปตรวจรหัสผ่านและจำกัดจำนวนครั้งผ่าน Firestore โดยใช้ IP ที่ Google Application Load Balancer ต่อท้ายใน `X-Forwarded-For` การจำกัดแยกตาม IP อาศัยการเข้าผ่าน load balancer นี้
 
 ## LINE Official Account
 

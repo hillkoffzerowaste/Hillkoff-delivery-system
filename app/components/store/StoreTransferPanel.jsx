@@ -7,6 +7,7 @@ import { isValidServiceDate } from "../../../lib/serviceDate.js";
 import { addDaysToDateKey, bangkokTimeHHmm, fmt, thaiDateLabel } from "../../../lib/storeFormat.js";
 import { documentPrefixes, getActiveBranches, getActiveStoreStaff, lockedNumberPrefix, lockedNumberPrefixes, lockedRequestRefPrefixes, requestRefPrefixes, sampleDocumentNumber } from "../../../lib/storeSettings.js";
 import LockedNumberInput, { runningPart } from "./LockedNumberInput.jsx";
+import StoreTransferShortage from "./StoreTransferShortage.jsx";
 import {
   restoreTransferDraft,
   transferNumberForDate,
@@ -16,6 +17,7 @@ import {
   sortTransfersForDisplay,
   summarizeTransfers,
   transferStatus,
+  transferPickingSettings,
   validateTransferRow
 } from "../../../lib/storeTransfers.js";
 import "./StoreTransferPanel.css";
@@ -104,7 +106,7 @@ function prefixOfNumber(value, heads, keepExisting = false) {
   return match && (keepExisting || heads.some((prefix) => match[1].startsWith(prefix))) ? match[1] : "";
 }
 
-function TransferFields({ row, onChange, branches, staff, fields, sample, idPrefix, cfg, today, original = null }) {
+function TransferFields({ row, onChange, branches, staff, fields, sample, idPrefix, cfg, today, original = null, pickingBranchCode = "", profile }) {
   const documentDate = row.serviceDate || today;
   const [requestMonth, setRequestMonth] = useState(() => {
     const match = /(\d{2})(0[1-9]|1[0-2])-\d+$/.exec(row.requestRef || "");
@@ -162,7 +164,7 @@ function TransferFields({ row, onChange, branches, staff, fields, sample, idPref
         </label>
       )}
       <label className="st-field">{labelOf(fields, "from", "ต้นทาง")}
-        <select value={value.fromBranchCode} onChange={(event) => changeFromBranch(event.target.value)}>{branchOptions}</select>
+        <select value={value.fromBranchCode} disabled={Boolean(pickingBranchCode)} onChange={(event) => changeFromBranch(event.target.value)}>{branchOptions}</select>
       </label>
       {fromWarehouses.length > 0 && <label className="st-field">คลังต้นทาง<select value={value.fromWarehouseId} onChange={(event) => onChange({ fromWarehouseId: event.target.value })}><option value="">ไม่ระบุคลัง</option>{fromWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>}
       <label className="st-field">{labelOf(fields, "to", "ปลายทาง")}
@@ -174,10 +176,10 @@ function TransferFields({ row, onChange, branches, staff, fields, sample, idPref
           <input inputMode="numeric" maxLength={4} value={row.itemCount} onChange={(event) => onChange({ itemCount: event.target.value.replace(/\D/g, "") })} placeholder="เช่น 12" autoComplete="off" />
         </label>
       )}
-      {fields.preparer?.show !== false && (
-        <label className="st-field">{labelOf(fields, "preparer", "ผู้จัดใบโอน")}
+      {(incomplete || fields.preparer?.show !== false) && (
+        <label className="st-field">{incomplete ? "ชื่อผู้จัด *" : labelOf(fields, "preparer", "ผู้จัดใบโอน")}
           <select value={row.preparerUid} onChange={(event) => onChange({ preparerUid: event.target.value })}>
-            <option value="">เลือกผู้จัด</option>
+            <option value="">{incomplete ? original?.preparerName || profile?.name || profile?.email || "เลือกผู้จัด" : "เลือกผู้จัด"}</option>
             {staff.map((person) => <option key={person.uid} value={person.uid}>{person.name}</option>)}
           </select>
         </label>
@@ -197,22 +199,43 @@ function TransferFields({ row, onChange, branches, staff, fields, sample, idPref
   );
 }
 
-export default function StoreTransferPanel({ apiFetch, settings, profile, onUnresolvedChange, onNavigate, showHeading = true }) {
+export default function StoreTransferPanel({ settings, ...props }) {
+  const [pickingBranchCode, setPickingBranchCode] = useState("");
+  const draftsByBranch = useRef(new Map());
+  const picking = useMemo(() => transferPickingSettings(settings), [settings]);
+  return <>
+    <nav className="st-picking-branches" aria-label="สาขาจัดสินค้า">
+      <button type="button" className="st-chip" aria-pressed={!pickingBranchCode} onClick={() => setPickingBranchCode("")}>ทุกสาขา</button>
+      {picking.locations.map((branch) => <button type="button" key={branch.code} className="st-chip" aria-pressed={pickingBranchCode === branch.code} onClick={() => setPickingBranchCode(branch.code)}>{branch.name}</button>)}
+    </nav>
+    <StoreTransferBranch key={pickingBranchCode} {...props} settings={pickingBranchCode ? picking.settings : settings} pickingBranchCode={pickingBranchCode} draftsByBranch={draftsByBranch} />
+  </>;
+}
+
+function StoreTransferBranch({ apiFetch, settings, profile, onUnresolvedChange, onNavigate, showHeading = true, pickingBranchCode, draftsByBranch }) {
   const cfg = settings?.documents?.transfer;
   const fields = useMemo(() => fieldMap(settings), [settings]);
-  const branches = useMemo(() => getActiveBranches(settings), [settings]);
+  const branches = useMemo(() => {
+    const active = getActiveBranches(settings);
+    if (!pickingBranchCode) return active;
+    const source = active.find((branch) => branch.code === pickingBranchCode);
+    return source ? [source, ...active.filter((branch) => branch !== source)] : [];
+  }, [settings, pickingBranchCode]);
+  const branchQuery = pickingBranchCode ? `&pickingBranchCode=${encodeURIComponent(pickingBranchCode)}` : "";
+  const draftKey = pickingBranchCode ? `${TRANSFER_DRAFT_KEY}:${pickingBranchCode}` : TRANSFER_DRAFT_KEY;
+  const cachedDraft = draftsByBranch.current.get(pickingBranchCode);
   const sample = cfg ? sampleDocumentNumber(cfg) : "TR-0418";
   const today = useMemo(() => bangkokDateKey(), []);
   const title = (settings?.modules || []).find((module) => module.id === "store-transfer")?.name || "ใบโอนสินค้า";
 
   const [date, setDate] = useState(today);
-  const [documentDate, setDocumentDate] = useState(today);
-  const [backdateReason, setBackdateReason] = useState("");
+  const [documentDate, setDocumentDate] = useState(() => cachedDraft?.serviceDate || today);
+  const [backdateReason, setBackdateReason] = useState(() => cachedDraft?.backdateReason || "");
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState({ total: 0, complete: 0, open: 0, resolved: 0, incomplete: 0 });
   const [alerts, setAlerts] = useState({ count: 0, items: [] });
   const staff = useMemo(() => getActiveStoreStaff(settings), [settings]);
-  const [drafts, setDrafts] = useState(() => [newDraft()]);
+  const [drafts, setDrafts] = useState(() => cachedDraft?.rows || [newDraft()]);
   const [view, setView] = useState("day");
   const [status, setStatus] = useState("all");
   const [branchCode, setBranchCode] = useState("all");
@@ -232,7 +255,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
     const seq = (loadSeq.current += 1);
     setLoading(true);
     try {
-      const data = await request(apiFetch, `/api/store/transfers?date=${date}`);
+      const data = await request(apiFetch, `/api/store/transfers?date=${date}${branchQuery}`);
       if (seq !== loadSeq.current) return;
       setItems(data.items || []);
       setSummary(data.summary || summarizeTransfers(data.items));
@@ -241,17 +264,18 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [apiFetch, date]);
+  }, [apiFetch, date, branchQuery]);
 
   const loadAlerts = useCallback(async () => {
     try {
-      const data = await request(apiFetch, "/api/store/transfers?alerts=true");
+      const data = await request(apiFetch, `/api/store/transfers?alerts=true${branchQuery}`);
       setAlerts({ count: data.count || 0, items: data.items || [] });
-      notifyRef.current?.(data.count || 0);
+      const total = branchQuery && notifyRef.current ? await request(apiFetch, "/api/store/transfers?alerts=true") : data;
+      notifyRef.current?.(total.count || 0);
     } catch {
       // The banner is advisory; a failed refresh keeps the previous count.
     }
-  }, [apiFetch]);
+  }, [apiFetch, branchQuery]);
 
   const [searchTick, setSearchTick] = useState(0);
   const refresh = useCallback(() => {
@@ -263,7 +287,8 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
   useEffect(() => { void loadAlerts(); }, [loadAlerts]);
   useEffect(() => {
     try {
-      const saved = restoreTransferDraft(JSON.parse(window.sessionStorage.getItem(TRANSFER_DRAFT_KEY) || "null"), bangkokDateKey());
+      if (draftsByBranch.current.has(pickingBranchCode)) return;
+      const saved = restoreTransferDraft(JSON.parse(window.sessionStorage.getItem(draftKey) || "null"), bangkokDateKey());
       if (saved.rows.length) {
         setDocumentDate(saved.serviceDate);
         setBackdateReason(saved.backdateReason);
@@ -276,18 +301,21 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
     } catch {
       // A corrupt draft is simply ignored.
     }
-  }, []);
+  }, [draftKey, draftsByBranch, pickingBranchCode]);
+  useEffect(() => {
+    draftsByBranch.current.set(pickingBranchCode, { rows: drafts, serviceDate: documentDate, backdateReason });
+  }, [draftsByBranch, pickingBranchCode, drafts, documentDate, backdateReason]);
   useEffect(() => {
     const text = query.trim();
     if (!text) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
-      request(apiFetch, `/api/store/transfers?q=${encodeURIComponent(text)}`)
+      request(apiFetch, `/api/store/transfers?q=${encodeURIComponent(text)}${branchQuery}`)
         .then((data) => { if (!cancelled) setSearchItems(data.items || []); })
         .catch((error) => { if (!cancelled) setToast({ text: error.message, tone: "error" }); });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [apiFetch, query, searchTick]);
+  }, [apiFetch, query, searchTick, branchQuery]);
 
   const searching = Boolean(query.trim());
   const baseRows = searching ? searchItems : view === "alerts" ? alerts.items : items;
@@ -330,7 +358,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
 
   const saveDraft = () => {
     try {
-      window.sessionStorage.setItem(TRANSFER_DRAFT_KEY, JSON.stringify({ rows: drafts, serviceDate: documentDate, backdateReason }));
+      window.sessionStorage.setItem(draftKey, JSON.stringify({ rows: drafts, serviceDate: documentDate, backdateReason }));
       setToast({ text: "บันทึกร่างแล้ว · ยังไม่ส่งยืนยัน", tone: "warn" });
     } catch {
       setToast({ text: "เบราว์เซอร์นี้ไม่อนุญาตให้บันทึกร่าง", tone: "error" });
@@ -346,12 +374,12 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
       const checked = validateTransferRow(row, { settings, profile });
       if (!checked.ok) { setToast({ text: checked.error, tone: "error" }); return; }
     }
-    const saved = await request(apiFetch, "/api/store/transfers", jsonInit("POST", { rows, serviceDate: documentDate, backdateReason }));
+    const saved = await request(apiFetch, "/api/store/transfers", jsonInit("POST", { rows, serviceDate: documentDate, backdateReason, ...(pickingBranchCode ? { pickingBranchCode } : {}) }));
     setDrafts([newDraft()]);
     setDate(documentDate);
     setView("day");
     setQuery("");
-    try { window.sessionStorage.removeItem(TRANSFER_DRAFT_KEY); } catch { /* ignore */ }
+    try { window.sessionStorage.removeItem(draftKey); } catch { /* ignore */ }
     setToast({ text: `ยืนยันใบโอน ${saved.length} รายการแล้ว`, tone: "ok" });
     await refresh();
   });
@@ -359,7 +387,8 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
   const submitResolve = () => run("resolve", async () => {
     const text = panel.text.trim();
     if (!text) { setToast({ text: "กรุณาระบุวิธีแก้ไข / ผลการดำเนินการ", tone: "error" }); return; }
-    await request(apiFetch, "/api/store/transfers", jsonInit("PATCH", { id: panel.id, action: "resolve", text }));
+    if (!panel.resolverUid) { setToast({ text: "กรุณาระบุชื่อผู้แก้ไข", tone: "error" }); return; }
+    await request(apiFetch, "/api/store/transfers", jsonInit("PATCH", { id: panel.id, action: "resolve", text, resolverUid: panel.resolverUid }));
     setPanel(null);
     setToast({ text: "บันทึกการแก้ไขแล้ว", tone: "ok" });
     await refresh();
@@ -465,7 +494,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
           </p>
         ) : drafts.map((draft, index) => (
           <div className="st-draft-row" key={draft.key}>
-            <TransferFields row={draft} onChange={(patch) => updateDraft(draft.key, patch)} branches={branches} staff={staff} fields={fields} sample={sample} idPrefix={`st-draft-${index}`} cfg={cfg} today={documentDate} />
+            <TransferFields row={draft} onChange={(patch) => updateDraft(draft.key, patch)} branches={branches} staff={staff} fields={fields} sample={sample} idPrefix={`st-draft-${index}`} cfg={cfg} today={documentDate} pickingBranchCode={pickingBranchCode} profile={profile} />
             <button type="button" className="secondary st-icon-button" aria-label="ลบแถวนี้" onClick={() => removeDraft(draft.key)}><Trash2 size={18} aria-hidden="true" /></button>
           </div>
         ))}
@@ -490,12 +519,12 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
             <button type="button" key={chip.key} className="st-chip" aria-pressed={status === chip.key} onClick={() => setStatus(chip.key)}>{chip.label} · {chipCounts[chip.key]}</button>
           ))}
         </div>
-        <label className="st-branch-filter">สาขา
+        {!pickingBranchCode && <label className="st-branch-filter">สาขา
           <select value={branchCode} onChange={(event) => setBranchCode(event.target.value)}>
             <option value="all">ทุกสาขา</option>
             {(settings?.branches || []).map((branch) => <option key={branch.code} value={branch.code}>{branch.name}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
       {view === "alerts" && !searching && (
         <p className="st-view-note">แสดงใบโอนที่ยังไม่แก้ไขทุกวัน <button type="button" className="secondary" onClick={() => { setView("day"); setStatus("all"); }}>กลับไปดูตามวันที่</button></p>
@@ -507,6 +536,13 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
             <b>บันทึกการแก้ไข · {panel.transferNumber}</b>
             <div className="st-problem">ปัญหาที่แจ้ง: {panel.note}</div>
           </div>
+          <label className="st-field">ชื่อผู้แก้ไข *
+            <select required value={panel.resolverUid} onChange={(event) => setPanel({ ...panel, resolverUid: event.target.value })}>
+              <option value="">เลือกผู้แก้ไข</option>
+              {profile?.uid && !staff.some((person) => person.uid === profile.uid) && <option value={profile.uid}>{profile.name || profile.email || profile.uid}</option>}
+              {staff.map((person) => <option key={person.uid} value={person.uid}>{person.name}</option>)}
+            </select>
+          </label>
           <label className="st-field">วิธีแก้ไข / ผลการดำเนินการ *
             <textarea rows={3} value={panel.text} onChange={(event) => setPanel({ ...panel, text: event.target.value })} placeholder="เช่น ส่งสินค้าเพิ่มรอบบ่ายด้วยใบโอน TR-0419" />
           </label>
@@ -526,7 +562,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
               if (next) patchEditRow({ serviceDate: next, transferNumber: transferNumberForDate(panel.row.transferNumber, cfg, next, panel.row.fromBranchCode) });
             }} />
           </label>
-          <TransferFields row={panel.row} onChange={patchEditRow} branches={getActiveBranchesWith(settings, panel.original)} staff={staff} fields={fields} sample={sample} idPrefix="st-edit" cfg={cfg} today={today} original={panel.original} />
+          <TransferFields row={panel.row} onChange={patchEditRow} branches={getActiveBranchesWith(settings, panel.original)} staff={staff} fields={fields} sample={sample} idPrefix="st-edit" cfg={cfg} today={today} original={panel.original} pickingBranchCode={pickingBranchCode} profile={profile} />
           <label className="st-field">เหตุผลในการแก้ไข *
             <input value={panel.reason} onChange={(event) => setPanel({ ...panel, reason: event.target.value })} placeholder="ระบุเหตุผล" />
           </label>
@@ -574,10 +610,10 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
                   <td className="st-route">{item.fromBranchName}{item.fromWarehouseName ? ` / ${item.fromWarehouseName}` : ""} → {item.toBranchName}{item.toWarehouseName ? ` / ${item.toWarehouseName}` : ""}</td>
                   <td className={item.itemCount ? "st-count" : "st-muted"}>{item.itemCount ? `${fmt(item.itemCount)} รายการ` : "—"}</td>
                   <td className="st-detail">
-                    <div>{item.preparerName}</div>
+                    <div>ชื่อผู้จัด: {item.preparerName || "—"}</div>
                     {item.note && <div className="st-problem">หมายเหตุ: {item.note}</div>}
                     {state === "resolved" && item.resolution && (
-                      <div className="st-resolution">แก้ไข: {item.resolution.text} · {item.resolution.byName} {bangkokTimeHHmm(item.resolution.at)} น.</div>
+                      <div className="st-resolution">ชื่อผู้แก้ไข: {item.resolution.byName || "—"} · {item.resolution.text} {bangkokTimeHHmm(item.resolution.at)} น.</div>
                     )}
                   </td>
                   <td>
@@ -588,7 +624,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
                   <td><span className={`st-status is-${state}`}>{STATUS_LABELS[state]}</span></td>
                   <td>
                     <div className="st-row-actions">
-                      {state === "open" && <button type="button" className="secondary" disabled={inFlight} onClick={() => setPanel({ kind: "resolve", id: item.id, transferNumber: item.transferNumber, note: item.note, text: "" })}>บันทึกการแก้ไข</button>}
+                      {state === "open" && <button type="button" className="secondary" disabled={inFlight} onClick={() => setPanel({ kind: "resolve", id: item.id, transferNumber: item.transferNumber, note: item.note, text: "", resolverUid: profile?.uid || "" })}>บันทึกการแก้ไข</button>}
                       {state === "resolved" && <button type="button" className="secondary" disabled={inFlight} onClick={() => reopen(item)}>เปิดเรื่องใหม่</button>}
                       {state === "complete" && <span className="st-muted">—</span>}
                       {canEdit(item) && <button type="button" className="secondary" disabled={inFlight} onClick={() => startEdit(item)}>แก้ไข</button>}
@@ -602,6 +638,7 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
         </table>
         {!visibleRows.length && <p className="st-no-rows">{loading ? "กำลังโหลด..." : "ไม่มีรายการตามตัวกรองที่เลือก"}</p>}
       </div>
+      <StoreTransferShortage apiFetch={apiFetch} settings={settings} pickingBranchCode={pickingBranchCode} refreshVersion={searchTick} />
     </div>
   );
 }
@@ -609,6 +646,6 @@ export default function StoreTransferPanel({ apiFetch, settings, profile, onUnre
 // The edit form must still offer a branch that was deactivated after the document was created.
 function getActiveBranchesWith(settings, original) {
   const active = getActiveBranches(settings);
-  const extra = (settings?.branches || []).filter((branch) => [original.fromBranchCode, original.toBranchCode].includes(branch.code) && !active.some((a) => a.code === branch.code));
+  const extra = transferPickingSettings(settings).settings.branches.filter((branch) => [original.fromBranchCode, original.toBranchCode].includes(branch.code) && !active.some((a) => a.code === branch.code));
   return [...active, ...extra];
 }

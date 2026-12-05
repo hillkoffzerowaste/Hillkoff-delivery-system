@@ -84,6 +84,10 @@ env:
     secret: STORE_LINE_CHANNEL_SECRET
     availability:
       - RUNTIME
+  - variable: ADMIN_SETTINGS_PASSWORD
+    secret: ADMIN_SETTINGS_PASSWORD
+    availability:
+      - RUNTIME
   - variable: STORE_LINE_CHANNEL_ACCESS_TOKEN
     secret: STORE_LINE_CHANNEL_ACCESS_TOKEN
     availability:
