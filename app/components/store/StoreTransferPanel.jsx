@@ -405,7 +405,7 @@ function StoreTransferBranch({ apiFetch, settings, profile, onUnresolvedChange, 
     if (!reason) { setToast({ text: "กรุณาระบุเหตุผลในการแก้ไข", tone: "error" }); return; }
     const row = effectiveRow(panel.row, branches, staff);
     if (!panel.row.preparerUid) { row.preparerUid = panel.original.preparerUid; row.preparerName = panel.original.preparerName; }
-    const checked = validateTransferRow(row, { settings, profile, keepBranchCodes: [panel.original.fromBranchCode, panel.original.toBranchCode], keepNumber: panel.original.transferNumber, original: panel.original });
+    const checked = validateTransferRow(row, { settings: transferPickingSettings(settings).settings, profile, keepBranchCodes: [panel.original.fromBranchCode, panel.original.toBranchCode], keepNumber: panel.original.transferNumber, original: panel.original });
     if (!checked.ok) { setToast({ text: checked.error, tone: "error" }); return; }
     await request(apiFetch, "/api/store/transfers", jsonInit("PUT", { id: panel.id, reason, baseUpdatedAt: panel.original.updatedAt || panel.original.createdAt || "", ...row }));
     setPanel(null);

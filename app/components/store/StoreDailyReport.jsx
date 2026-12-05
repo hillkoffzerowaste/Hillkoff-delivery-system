@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { fmt, pct, thaiDateLabel } from "../../../lib/storeFormat.js";
-import { TIMELINE_TAGS, hoursOf, jobsOf, unattributedText } from "../../../lib/storeDailyReport.js";
+import { TIMELINE_TAGS, hoursOf, jobsOf, transferBacklogSnapshotText, unattributedText } from "../../../lib/storeDailyReport.js";
 import StorePackQuality from "./StorePackQuality.jsx";
 import { WORK_LOG_LIMITS, validateWorkLog, workLogHours } from "../../../lib/storeWorkLog.js";
 import { DUTY_LIMITS, dutyText, validateDuty } from "../../../lib/storeDuty.js";
@@ -196,6 +196,7 @@ function PersonView({ data, person, dateLabel, today, onPickDate, apiFetch, onLo
       <StatCard label="Internal Audit" value={fmt(person.auditItems)} note={`รายการ · ${person.auditDocs} เอกสาร · ตรง ${pct(person.auditItems - person.mismatch, person.auditItems)}`} tone="info" />
     </div>
     <TransferDetails rows={person.transferDetails || []} />
+    <TransferBacklog backlog={person.transferBacklog} capped={data.openIssuesCapped} generatedAt={data.generatedAt} />
     {canLogFor(person) && <DutyPanel key={`duty:${person.uid}:${data.date}:${dutyText(person.duty)}:${dutyText(person.duty?.standing)}`} apiFetch={apiFetch} person={person} date={data.date} dateLabel={dateLabel} onChanged={onLogsChanged} />}
     <div className="sd-person-grid">
     {canLogFor(person) && <WorkLogPanel key={`${person.uid}:${data.date}`} apiFetch={apiFetch} person={person} date={data.date} today={today} onChanged={onLogsChanged} />}
@@ -238,7 +239,7 @@ function PersonView({ data, person, dateLabel, today, onPickDate, apiFetch, onLo
 
 export function TransferDetails({ rows }) {
   return <section className="sd-block" aria-label="ใบโอนสินค้าในรายงาน">
-    <h3>ใบโอนสินค้า</h3>
+    <h3>ใบโอนสินค้าในวันที่เลือก</h3>
     {rows.length ? <div className="store-report-table-wrap sd-table-wrap">
       <table className="sd-table" aria-label="ผู้จัดและผู้แก้ไขใบโอนสินค้า">
         <thead><tr>
@@ -260,6 +261,23 @@ export function TransferDetails({ rows }) {
         </tr>)}</tbody>
       </table>
     </div> : <p className="muted">ไม่มีใบโอนที่จัดหรือแก้ไขในวันที่เลือก</p>}
+  </section>;
+}
+
+export function TransferBacklog({ backlog = { total: 0, rows: [] }, capped, generatedAt }) {
+  const { total, rows } = backlog;
+  return <section className="sd-block" aria-label="ใบโอนค้างจากวันก่อน">
+    <h3>ใบโอนค้างจากวันก่อน · {fmt(total)} ใบที่พบ</h3>
+    <p className="muted">ใบโอนก่อนวันที่เลือกที่ยังรอแก้ไข · {transferBacklogSnapshotText(generatedAt)}</p>
+    {capped && <p className="sd-note" role="status">ข้อมูลใบโอนค้างอาจไม่ครบ เนื่องจากเกินขีดจำกัดการอ่าน</p>}
+    {rows.length < total && <p className="sd-note">แสดง {fmt(rows.length)} จาก {fmt(total)} ใบที่พบ</p>}
+    {rows.length > 0 && <ul className="sd-log-list">{rows.map((row) => <li key={row.id}>
+      <div>
+        <b>{row.transferNumber || "ไม่ระบุเลขใบโอน"} · {thaiDateLabel(row.serviceDate)}</b>
+        <p>{row.fromBranch || "—"} → {row.toBranch || "—"} · ผู้จัด {row.preparerName || "ไม่ระบุ"}</p>
+        {row.note && <p>{row.note}</p>}
+      </div>
+    </li>)}</ul>}
   </section>;
 }
 
@@ -344,6 +362,7 @@ export default function StoreDailyReport({ apiFetch, showHeading = true }) {
     {data && !person && <>
       <TeamView data={data} onPick={setPersonUid} />
       <TransferDetails rows={data.transferDetails || []} />
+      <TransferBacklog backlog={data.transferBacklog} capped={data.openIssuesCapped} generatedAt={data.generatedAt} />
       <StorePackQuality quality={data.packQuality} daily />
     </>}
     {data && person && <PersonView data={data} person={person} dateLabel={thaiDateLabel(date)} today={today} onPickDate={setDate} apiFetch={apiFetch} onLogsChanged={refreshWork} logVersion={logVersion} />}

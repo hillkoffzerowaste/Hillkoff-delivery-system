@@ -219,7 +219,9 @@ describe("GET /api/store/daily-report?date=", () => {
     state.db = createDb(data, log);
     const response = await get(`date=${DATE}`);
     expect(response.status).toBe(200);
-    expect((await response.json()).data).toMatchObject({ ordersCapped: true, openIssuesCapped: true });
+    const report = (await response.json()).data;
+    expect(report).toMatchObject({ ordersCapped: true, openIssuesCapped: true, transferBacklog: { total: 200 } });
+    expect(report.transferBacklog.rows).toHaveLength(20);
   });
 
   it("accepts exactly the cap without failing", async () => {

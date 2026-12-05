@@ -25,6 +25,28 @@ function event(message, groupId = 'allowed', id = 'event-1') {
 }
 
 describe('STORE daily report LINE commands', () => {
+  it('shows separate team and personal backlog with partial-result notices', async () => {
+    const report = await mock.read();
+    const old = { ...transfer, transferNumber: 'OLD-1', serviceDate: '2026-12-02', issueState: 'open' };
+    const other = { ...old, transferNumber: 'OLD-2' };
+    report.transferBacklog = { total: 22, rows: [old, other] };
+    report.openIssuesCapped = true;
+    report.generatedAt = '2026-12-04T18:12:00Z';
+    report.people[0].transferBacklog = { total: 1, rows: [old] };
+    mock.read.mockResolvedValue(report);
+    const team = await handleStoreCommand(db, parseStoreCommand('/รายงานประจำวัน', date));
+    const personal = await handleStoreCommand(db, parseStoreCommand('/สมชาย', date));
+    expect(team).toContain('ใบโอนค้างจากวันก่อน');
+    expect(team).toContain('22 ใบ');
+    expect(team).toContain('OLD-2');
+    expect(personal).toContain('OLD-1');
+    expect(personal).not.toContain('OLD-2');
+    for (const output of [team, personal]) {
+      expect(output).toContain('ข้อมูลใบโอนค้างอาจไม่ครบ');
+      expect(output).toContain('ส. 5 ธ.ค. 2569 เวลา 01:12 น.');
+      expect(output.indexOf('OLD-1')).toBeLessThan(output.indexOf('รายละเอียดใบโอน'));
+    }
+  });
   it.each(['/สมชาย', '/ สมชาย', '/รายงานประจำวัน สมชาย'])('prefers the exact person for %s', async (input) => {
     const result = await handleStoreCommand(db, parseStoreCommand(input, date));
     expect(mock.read).toHaveBeenCalledWith(db, date);

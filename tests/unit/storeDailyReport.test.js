@@ -12,6 +12,61 @@ import {
   teamText
 } from "../../lib/storeDailyReport.js";
 
+describe("transfer backlog", () => {
+  const date = "2026-12-05";
+  const roster = [{ uid: "a", name: "เอ" }, { uid: "b", name: "บี" }];
+  const issue = (id, fields = {}) => ({ id, transferNumber: id, issueState: "open", receipt: "incomplete", serviceDate: "2026-12-03", preparerUid: "a", preparerName: "ชื่อเดิม", ...fields });
+
+  it("includes older currently open transfers by stable identity without changing daily counts", () => {
+    const today = issue("today", { serviceDate: date });
+    const report = buildDailyReport({ date, roster, transfersCreated: [today], openTransfers: [
+      issue("old"), today, issue("future", { serviceDate: "2026-12-06" }),
+      issue("closed", { issueState: "resolved" }), issue("deleted", { deletedAt: date }),
+      issue("no-date", { serviceDate: "" }), issue("legacy", { serviceDate: "", createdAt: "2026-12-03T18:00:00Z" }),
+      issue("no-uid", { preparerUid: "", preparerName: "เอ" }), issue("former", { preparerUid: "retired", preparerName: "บี" })
+    ] });
+    expect(report.transferDetails.map(row => row.id)).toEqual(["today"]);
+    expect(report.team).toMatchObject({ transfer: 1, issues: 1, resolved: 0, openIssues: 1 });
+    expect(report.transferBacklog).toMatchObject({ total: 4, rows: [
+      { id: "old", preparerName: "เอ" }, { id: "no-uid" }, { id: "former" }, { id: "legacy", serviceDate: "2026-12-04" }
+    ] });
+    expect(report.people.find(person => person.uid === "a").transferBacklog.rows.map(row => row.id)).toEqual(["old", "legacy"]);
+    expect(report.people.find(person => person.uid === "b").transferBacklog).toEqual({ total: 0, rows: [] });
+  });
+
+  it("limits the team rows independently of personal backlog", () => {
+    const openTransfers = Array.from({ length: 22 }, (_, index) => issue(`old-${index}`));
+    openTransfers.push(issue("b-only", { preparerUid: "b", serviceDate: "2026-12-04" }));
+    const report = buildDailyReport({ date, roster, openTransfers });
+    expect(report.transferBacklog.total).toBe(23);
+    expect(report.transferBacklog.rows).toHaveLength(20);
+    expect(report.people.find(person => person.uid === "a").transferBacklog.total).toBe(22);
+    expect(report.people.find(person => person.uid === "b").transferBacklog).toMatchObject({ total: 1, rows: [{ id: "b-only" }] });
+  });
+
+  it("does not assign a name-only transfer to duplicate roster names", () => {
+    const report = buildDailyReport({
+      date,
+      roster: [{ uid: "a", name: "เอ" }, { uid: "b", name: "เอ" }],
+      openTransfers: [issue("name-only", { preparerUid: "", preparerName: "เอ" })]
+    });
+    expect(report.transferBacklog).toMatchObject({ total: 1, rows: [{ id: "name-only" }] });
+    expect(report.people.map(person => person.transferBacklog.total)).toEqual([0, 0]);
+  });
+
+  it("assigns backlog to a former preparer with same-day activity by UID", () => {
+    const current = issue("current", { preparerUid: "former", preparerName: "เอ", serviceDate: date });
+    const report = buildDailyReport({
+      date,
+      roster,
+      transfersCreated: [current],
+      openTransfers: [issue("old", { preparerUid: "former", preparerName: "เอ" })]
+    });
+    expect(report.people.find(person => person.uid === "former").transferBacklog).toMatchObject({ total: 1, rows: [{ id: "old" }] });
+    expect(report.people.find(person => person.uid === "a").transferBacklog.total).toBe(0);
+  });
+});
+
 const at = (date, hhmm) => new Date(`${date}T${hhmm}:00+07:00`).toISOString();
 const TODAY = "2026-10-28";
 const YESTERDAY = "2026-10-27";
