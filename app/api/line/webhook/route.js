@@ -1,5 +1,6 @@
 import { getAdminDb } from "../../../../lib/firebaseAdmin";
 import { processPackEvents } from "../../../../lib/linePackEvents";
+import { processStoreEvents } from "../../../../lib/lineStoreBot";
 import { forwardLineEvents, searchScanToSheet, summarizeScanToSheet } from "../../../../lib/lineRelay";
 import { replyLineCard, replyLinePackMenu, replyLineTextForChannel, identifyLineChannel } from "../../../../lib/lineOa";
 
@@ -31,14 +32,8 @@ export async function POST(request) {
 
   if (channel === "store") {
     const allowedGroups = new Set((process.env.STORE_LINE_ALLOWED_GROUP_IDS || "").split(",").map((s) => s.trim()).filter(Boolean));
-    for (const event of events) {
-      if (event?.type !== "message" || event.message?.type !== "text" || !event.replyToken) continue;
-      const groupId = event.source?.type === "group" ? String(event.source.groupId || "") : "";
-      const text = String(event.message.text || "").trim();
-      if (text !== "/รหัสกลุ่ม" || !groupId) continue;
-      await replyLineTextForChannel(event.replyToken, `รหัสกลุ่มนี้: ${groupId}\nให้ผู้ดูแลเพิ่มรหัสนี้ใน STORE_LINE_ALLOWED_GROUP_IDS เพื่อเปิดบอทสโตร์`, "store");
-    }
-    return Response.json({ ok: true, channel: "store" });
+    const result = await processStoreEvents({ events, allowedGroups, getDb: getAdminDb, reply: (replyToken, text) => replyLineTextForChannel(replyToken, text, "store") });
+    return Response.json(result, { status: result.ok ? 200 : 500 });
   }
 
   const allowedGroups = new Set((process.env.LINE_ALLOWED_GROUP_IDS || "").split(",").map(s => s.trim()).filter(Boolean));
